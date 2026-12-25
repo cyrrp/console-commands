@@ -6,6 +6,16 @@ import org.lazywizard.console.compat.ClipboardRunCodeFix as Fix
 import org.lazywizard.console.BaseCommand.CommandContext
 
 fun checkIntelliSense() {
+    // Older coroutines provide Job.cancel(CancellationException) but no static default helper.
+    val panel = ConsoleOverlayPanel::class.java.getResourceAsStream("ConsoleOverlayPanel.class")!!
+        .use { it.readBytes().toString(Charsets.ISO_8859_1) }
+    check("cancel\$default" !in panel)
+    for (input in listOf("runcode", "runcode ", "  RunCode \n ", "runcodeExtra 42", "help runcode")) {
+        check(runCodePreviewBody(input, emptyMap()) == null)
+    }
+    check(runCodePreviewBody("runcode i", emptyMap()) == "i;")
+    check(runCodePreviewBody("RunCode int x = \$answer", mapOf("\$answer" to "42")) == "int x = 42;")
+    check(runCodePreviewBody("runcode int x = 1;\nx++;", emptyMap()) == "int x = 1;\nx++;")
     check(Fix.normalizeClipboard("a\r\nb\rc") == "a\nb\nc")
     check(Fix.normalizeCommand("\uFEFFRunCode\u00A0```java\r\nint x=1;\r\n```") == "runcode int x=1;\n")
     check(Fix.normalizeCommand("  int x = 1;") == "  int x = 1;")

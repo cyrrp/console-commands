@@ -5,7 +5,7 @@
     "modVersion": {
         "major": 4,
         "minor": 2,
-        "patch": 2
+        "patch": 3
     },
     "directDownloadURL": "https://github.com/cyrrp/console-commands/releases/latest/download/ConsoleCommands-Editor.zip",
     "changelogURL": "https://raw.githubusercontent.com/cyrrp/console-commands/master/changelog.txt"

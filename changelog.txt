@@ -1,3 +1,9 @@
+Version 4.2.3 (Editor Fork)
+
+- Fixed a crash when pressing Space after RunCode or editing code with an older Kotlin coroutines runtime.
+- The compile preview waits for code before starting and discards results from cancelled previews.
+
+
 Version 4.2.2 (Editor Fork)
 
 - Fixed a crash when completing arguments such as the second word of history storage.

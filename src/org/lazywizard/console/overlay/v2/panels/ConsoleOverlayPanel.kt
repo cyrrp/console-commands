@@ -64,6 +64,18 @@ internal fun consumeRemainingInput(events: List<InputEventAPI>): Boolean {
     return false
 }
 
+/** Only preview an actual RunCode statement. Match the same command boundary as submission. */
+internal fun runCodePreviewBody(input: String, macros: Map<String, String>): String? {
+    val command = ClipboardRunCodeFix.normalizeCommand(input)
+    if (!command.startsWith("runcode ", true)) return null
+    var body = command.substring("runcode ".length).trim()
+    if (body.isEmpty()) return null
+    if ('$' in body) {
+        for ((key, value) in macros) body = body.replace(key, value)
+    }
+    return if (body.endsWith(';')) body else "$body;"
+}
+
 class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPanelPlugin() {
 
     var parent: CustomPanelAPI
@@ -1242,10 +1254,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         if (input != lastInput || updatedCursor || completionSelectorIndex != previousSelector || output != previousOutput) {
 
-            if (browsing) {
-                compileJob?.cancel()
-                compileError = ""
-            } else if (input != lastInput) updateCompilePreview()
+            if (browsing || input != lastInput) updateCompilePreview()
             cursorBlink = true
             cursorBlinkInterval.elapsed = 0f
             lastInput = input
@@ -1260,52 +1269,27 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
     private fun getSubstringAfterCursor() = input.substring(cursorIndex)
 
     private fun updateCompilePreview() {
-        //cancel previous compile job as it will no longer provide the correct message
-        if (compileJob != null) {
-            if (compileJob?.isCancelled == false) {
-                compileJob?.cancel()
+        // Explicit cause avoids Job.cancel$default, absent in older coroutine runtimes.
+        compileJob?.cancel(null)
+        compileJob = null
+        compileError = ""
+        if (browsing || !ConsoleV2Settings.showCompileErrors) return
+        val body = runCodePreviewBody(input, RunCode.macros.orEmpty()) ?: return
+
+        compileJob = compileScope.launch {
+            delay(100)
+            val error = try {
+                ClipboardRunCodeFix.preview(RunCode.eval, body)
+                ""
+            } catch (e: CompileException) {
+                e.message.orEmpty()
+            } catch (_: Exception) {
+                return@launch
             }
-        }
-
-        var isRuncode = input.lowercase().trimStart().startsWith("runcode")
-        if (isRuncode && ConsoleV2Settings.showCompileErrors) {
-            //remove the "runcode" part
-
-            var runcodeIndex = input.lowercase().indexOf("runcode") + "runcode".length
-
-            if (runcodeIndex != -1) {
-                var toCompile = input.substring(runcodeIndex, input.length).trim()
-                if (!toCompile.endsWith(";")) {
-                    toCompile += ";"
-                }
-
-                // Macro support
-                if (toCompile.contains("$")) {
-                    //System.out.println("Replacing macros");
-                    for ((key, value) in RunCode.macros) {
-                        //System.out.println(tmp.getKey() + ": " + tmp.getValue());
-                        toCompile = toCompile.replace(key, value)
-                    }
-                }
-
-                if (toCompile.isNotBlank()) {
-
-                    //Run compilation on another coroutine to prevent lag
-                    compileJob = compileScope.launch {
-                        delay(100) //Short delay to cancel in case other input arrived and to make the error display less flashing
-                        if (isActive) {
-                            try {
-                                ClipboardRunCodeFix.preview(RunCode.eval, toCompile)
-                                compileError = ""
-                            } catch (e: CompileException) {
-                                compileError = e.message ?: ""
-                            } catch (e: Exception) {
-
-                            }
-                            requiresRecreation = true
-                        }
-                    }
-                }
+            // Janino can finish after a newer keystroke has cancelled this job.
+            if (isActive) {
+                compileError = error
+                requiresRecreation = true
             }
         }
     }
@@ -1385,7 +1369,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     public fun close() {
         saveDraft()
-        compileScope.cancel()
+        compileScope.cancel(null)
 
        /* placeHolderDialog?.dismiss()
         placeHolderDialog = null*/
