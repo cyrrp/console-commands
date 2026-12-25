@@ -1,3 +1,10 @@
+Version 4.2.1 (Editor Fork)
+
+- Fixed a crash when pressing Enter in the modern console. Holding Enter still submits only once.
+- Fixed a second consumed-input crash on key releases, modifier keys and queued input.
+- Console UI elements now skip input already handled by another component.
+
+
 Version 4.2.0 (Editor Fork)
 
 - Added a Storage tab in LunaLib with configurable limits and current file sizes.

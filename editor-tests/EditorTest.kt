@@ -4,6 +4,7 @@ import org.lazywizard.console.compat.ClipboardRunCodeFix
 import org.lwjgl.input.Keyboard.*
 
 fun main() {
+    checkInputEvents()
     checkCompletion()
     checkStorage()
     checkIntelliSense()

@@ -244,6 +244,7 @@ open class BaseConsoleElement(tooltip: TooltipMakerAPI, var width: Float, var he
 
         for (event in events)
         {
+            if (event.isConsumed) continue
             if (event.isMouseEvent)
             {
                 if (event.x.toFloat() in x..(x + width) && event.y.toFloat() in y..(y +height))

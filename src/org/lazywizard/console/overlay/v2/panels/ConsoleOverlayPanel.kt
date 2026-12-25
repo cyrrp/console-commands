@@ -42,6 +42,28 @@ import java.text.DecimalFormat
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 
+// Starsector invalidates every event accessor except isConsumed after consume().
+internal fun InputEventAPI.consumeEnterPress(): Boolean {
+    val firstPress = !isRepeat
+    consume()
+    return firstPress
+}
+
+/** Block leftover input from reaching the game. Return true for a closing Escape. */
+internal fun consumeRemainingInput(events: List<InputEventAPI>): Boolean {
+    for (event in events) {
+        if (event.isConsumed) continue
+        if (event.isKeyDownEvent && event.eventValue == Keyboard.KEY_ESCAPE) {
+            event.consume()
+            return true
+        }
+        if (event.isKeyboardEvent || event.isMouseMoveEvent || event.isMouseDownEvent || event.isMouseScrollEvent) {
+            event.consume()
+        }
+    }
+    return false
+}
+
 class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPanelPlugin() {
 
     var parent: CustomPanelAPI
@@ -1182,8 +1204,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
                     resetCompletion()
                 }
                 key == Keyboard.KEY_RETURN -> {
-                    event.consume()
-                    if (!event.isRepeat) submit()
+                    if (event.consumeEnterPress()) submit()
                     updatedCursor = true
                     break
                 }
@@ -1221,25 +1242,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             recreatePanel()
         }
 
-        //Consume unconsumed keys to prevent interacting with other elements
-        for (event in events)
-        {
-            if (event.isConsumed) continue
-            if (event.isKeyDownEvent && event.eventValue == Keyboard.KEY_ESCAPE)
-            {
-                event.consume()
-                close()
-                break
-            }
-            if (event.isKeyboardEvent)
-            {
-                event.consume()
-            }
-            if (event.isMouseMoveEvent || event.isMouseDownEvent || event.isMouseScrollEvent)
-            {
-                event.consume()
-            }
-        }
+        if (consumeRemainingInput(events)) close()
     }
 
     private fun getSubstringBeforeCursor() = input.substring(0, cursorIndex)
