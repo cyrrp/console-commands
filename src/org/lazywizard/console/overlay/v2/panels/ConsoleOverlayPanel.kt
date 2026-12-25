@@ -80,6 +80,9 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         var output = ""
 
         private val storage = EditorStorage.shared
+        private val providers = CompletionProviders { name, failure ->
+            Global.getLogger(ConsoleOverlayPanel::class.java).warn("Skipping suggestions from $name", failure)
+        }
         var COMMAND_HISTORY_PATH = EditorStorage.HISTORY
         var COMMAND_HISTORY_KEY = EditorStorage.KEY
         private var runCodeIndex: RunCodeIndex? = null
@@ -688,13 +691,20 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         } else {
             val stored = getCommand() ?: return emptyList()
             val args = previous.drop(1)
-            val command = stored.commandClass.getDeclaredConstructor().newInstance()
-            if (command is BaseCommandWithSuggestion) {
-                options.addAll(command.getSuggestions(args.size, args, context))
+            val type = stored.commandClass
+            if (BaseCommandWithSuggestion::class.java.isAssignableFrom(type)) {
+                providers.collect(options, type.name) {
+                    // Match Console.runCommand. Starsector rejects java.lang.reflect.Constructor.
+                    @Suppress("DEPRECATION")
+                    val command = type.newInstance() as BaseCommandWithSuggestion
+                    command.getSuggestions(args.size, args, context)
+                }
             }
             for (listener in listeners) {
                 if (listener is CommandListenerWithSuggestion) {
-                    listener.getSuggestions(stored.name, args.size, args, context)?.let { options.addAll(it) }
+                    providers.collect(options, listener.javaClass.name) {
+                        listener.getSuggestions(stored.name, args.size, args, context)
+                    }
                 }
             }
         }

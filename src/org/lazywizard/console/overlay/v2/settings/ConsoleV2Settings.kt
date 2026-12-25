@@ -1,7 +1,10 @@
 package org.lazywizard.console.overlay.v2.settings
 
 import lunalib.lunaSettings.LunaSettings
+import lunalib.backend.ui.components.base.LunaUIButton
+import lunalib.backend.ui.settings.LunaSettingsData
 import lunalib.backend.ui.settings.LunaSettingsLoader
+import lunalib.backend.ui.settings.LunaSettingsUISettingsPanel
 import org.lazywizard.console.overlay.v2.panels.EditorStorage
 import org.lazywizard.console.overlay.v2.panels.StorageLimits
 import org.lazywizard.console.Console
@@ -64,6 +67,19 @@ object ConsoleV2Settings {
         }
     }
 
+    // Save All reuses both the current tab's buttons and pending edits on other tabs.
+    // Reset both sources so a later save cannot replay a destructive action.
+    internal fun resetPendingCleanup(ids: Set<String>) {
+        for (change in LunaSettingsUISettingsPanel.changedSettings) {
+            if (change.modID == MOD_ID && change.fieldID in ids) change.data = false
+        }
+        for (button in LunaSettingsUISettingsPanel.addedElements) {
+            if (button !is LunaUIButton) continue
+            val key = button.key as? LunaSettingsData ?: continue
+            if (key.modID == MOD_ID && key.fieldID in ids) button.value = false
+        }
+    }
+
     private fun consumeCleanup(): Set<String> {
         val actions = mapOf("console_clearHistory" to EditorStorage.HISTORY,
             "console_clearPredictions" to EditorStorage.PREDICTIONS, "console_clearDrafts" to EditorStorage.DRAFTS)
@@ -74,6 +90,7 @@ object ConsoleV2Settings {
             for (id in requested.keys) config.put(id, false)
             // Disarm before clearing so a failed settings write cannot repeat deletion.
             config.save()
+            resetPendingCleanup(requested.keys)
             return requested.values.toSet()
         } catch (_: Exception) {
             Console.showMessage("Could not reset cleanup options. No cleanup was performed.")

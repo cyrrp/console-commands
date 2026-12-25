@@ -31,7 +31,7 @@ zip -qd "$work/editor.jar" "$pkg/overlay/v2/panels/*.class" "$pkg/compat/Clipboa
     cd "$work/classes"
     jar uf "$work/editor.jar" "$pkg"/Console*.class "$pkg"/commands/{RunCode,History}*.class "$pkg"/compat/*.class \
         "$pkg"/overlay/legacy/*.class "$pkg"/overlay/v2/{elements,settings}/*.class \
-        "$pkg"/overlay/v2/panels/{ConsoleOverlayPanel,CommandEditor,CommandLayout,CompletionMemory,CompletionListener,CompletionSearch,Entity,EditorKey,EditorFiles,EditorStorage,StorageLimits,RunCodeIndex}*.class
+        "$pkg"/overlay/v2/panels/{ConsoleOverlayPanel,CommandEditor,CommandLayout,CompletionMemory,CompletionProviders,CompletionListener,CompletionSearch,Entity,EditorKey,EditorFiles,EditorStorage,StorageLimits,RunCodeIndex}*.class
 )
 java -Deditor.api="$work/editor_api.tsv" -Xverify:all -cp "$work/editor.jar:$work/classes:$cp_libs" \
     org.lazywizard.console.overlay.v2.panels.EditorTestKt

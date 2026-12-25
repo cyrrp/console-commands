@@ -1,11 +1,26 @@
 package org.lazywizard.console.overlay.v2.panels
 
+import lunalib.backend.ui.settings.ChangedSetting
+import lunalib.backend.ui.settings.LunaSettingsUISettingsPanel
 import org.json.JSONArray
 import org.json.JSONObject
 import org.lazywizard.console.BaseCommand.CommandContext
+import org.lazywizard.console.overlay.v2.settings.ConsoleV2Settings
 import java.io.IOException
 
 fun checkStorage() {
+    val pending = LunaSettingsUISettingsPanel.changedSettings
+    val edits = listOf(ChangedSetting("lw_console", "console_clearHistory", true),
+        ChangedSetting("lw_console", "console_privateMode", true),
+        ChangedSetting("other_mod", "console_clearHistory", true))
+    pending.addAll(edits)
+    try {
+        ConsoleV2Settings.resetPendingCleanup(setOf("console_clearHistory"))
+        check(edits.map { it.data } == listOf(false, true, true))
+    } finally {
+        pending.removeAll(edits)
+    }
+
     val defaults = StorageLimits()
     check(defaults.history == 300 && defaults.learned == 384 && defaults.commandKiB == 48 &&
         defaults.draftKiB == 384 && defaults.totalMiB == 6)

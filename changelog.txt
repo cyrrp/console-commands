@@ -1,3 +1,10 @@
+Version 4.2.2 (Editor Fork)
+
+- Fixed a crash when completing arguments such as the second word of history storage.
+- A failing command or listener can now be skipped while other suggestions remain available.
+- LunaLib cleanup switches reset immediately after saving, so another save in the same window cannot repeat a cleanup.
+
+
 Version 4.2.1 (Editor Fork)
 
 - Fixed a crash when pressing Enter in the modern console. Holding Enter still submits only once.

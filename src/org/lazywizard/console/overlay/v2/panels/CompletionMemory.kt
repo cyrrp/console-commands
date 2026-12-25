@@ -190,3 +190,21 @@ internal class CompletionSearch(val original: CommandEditor, private val history
         return "History search    ${EditorKey.SEARCH.label()} older    Down newer    Enter edit    Esc cancel\n$preview"
     }
 }
+
+/** Third-party suggestion providers run as the player types. Keep failures local
+ * to one provider and avoid logging the same failure on every keystroke. */
+internal class CompletionProviders(private val warn: (String, Throwable) -> Unit) {
+    private val reported = mutableSetOf<String>()
+
+    fun collect(options: MutableList<String>, provider: String, suggest: () -> List<String>?) {
+        val failure = try {
+            suggest()?.let { options.addAll(it) }
+            return
+        } catch (e: Exception) {
+            e
+        } catch (e: LinkageError) {
+            e
+        }
+        if (reported.add(provider)) warn(provider, failure)
+    }
+}

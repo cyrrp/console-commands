@@ -5,6 +5,18 @@ import org.lazywizard.console.BaseCommand.CommandContext
 import org.lazywizard.console.BaseCommand.CommandResult
 
 fun checkCompletion() {
+    // The test JVM permits Constructor, but Starsector's script loader rejects it.
+    val bytecode = ConsoleOverlayPanel::class.java.getResourceAsStream("ConsoleOverlayPanel.class")!!
+        .use { it.readBytes().toString(Charsets.ISO_8859_1) }
+    check("java/lang/reflect/Constructor" !in bytecode)
+    val warnings = mutableListOf<String>()
+    val providers = CompletionProviders { name, _ -> warnings.add(name) }
+    val choices = mutableListOf<String>()
+    repeat(2) { providers.collect(choices, "blocked") { throw SecurityException("blocked") } }
+    providers.collect(choices, "optional") { throw NoClassDefFoundError("missing dependency") }
+    providers.collect(choices, "empty") { null }
+    providers.collect(choices, "healthy") { listOf("storage") }
+    check(warnings == listOf("blocked", "optional") && choices == listOf("storage"))
     val context = CommandContext.CAMPAIGN_MAP
     val observer = CompletionListener()
     fun observed(line: String, result: CommandResult) = observer.observe(line, ";") {
