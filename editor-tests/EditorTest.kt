@@ -13,6 +13,15 @@ fun main() {
     var clipboard = ""
     var width = 400f
     fun layout() = CommandLayout(e.text, width, 8f, 32f)
+    val singleLine = CommandLayout("run", 80f, 8f, 32f)
+    check(singleLine.inlinePrediction("code") == "   code")
+    check(singleLine.inlinePrediction("code example") == "   code...")
+    check(singleLine.inlinePrediction("code\nnext") == "   code...")
+    check(singleLine.inlinePrediction("\tabcdefg") == "   \tabc...")
+    check(CommandLayout("abcd", 32f, 8f, 32f).inlinePrediction("efgh") == "")
+    val wrapped = CommandLayout("12345\nhi", 32f, 8f, 32f)
+    check(wrapped.inlinePrediction("xxx\ny") == "    \n \n  ..")
+    check(wrapped.rows.size == 3)
     fun key(code: Int, ctrl: Boolean = false, shift: Boolean = false, alt: Boolean = false) =
         e.handle(code, ctrl, shift, alt, ::layout, { ClipboardRunCodeFix.normalizeClipboard(clipboard) },
             { clipboard = it })

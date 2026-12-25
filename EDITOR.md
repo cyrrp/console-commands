@@ -16,6 +16,8 @@ Each editor shortcut has a key and an exact modifier combination. Choose None, C
 | Older / Newer history | Alt+Up / Alt+Down |
 | Accept prediction / Accept predicted word | Right / Ctrl+Right |
 
+Suggestions, help and compile errors appear above the input. Only typing or accepting more lines expands the input box.
+
 ## RunCode IntelliSense
 
 Type `runcode Global.getSector().getPlayerFl` and press **Tab** to insert `getPlayerFleet()`. Type another dot to see members of `CampaignFleetAPI`. **Ctrl+Space** asks for suggestions at the caret, **Up/Down** selects a signature and **Esc** dismisses the menu. For methods that take arguments, Tab puts the caret inside the parentheses.
@@ -54,7 +56,7 @@ Insertion replaces the selection or inserts at the caret. For recognized command
 
 ## Smart completion
 
-After you successfully run `addship paragon 5`, typing `adds` in the same context can show `hip paragon 5` in gray. Press Right to accept it or Ctrl+Right to finish just the current word. Continue typing to ignore it. Only the text you have entered or accepted runs when you press Enter. Long previews show up to three rows with an ellipsis. Right inserts the whole continuation. Ctrl+Z undoes the insertion.
+After you successfully run `addship paragon 5`, typing `adds` in the same context can show `hip paragon 5` in gray. Press Right to accept it or Ctrl+Right to finish just the current word. Continue typing to ignore it. Only the text you have entered or accepted runs when you press Enter. Long previews stop at the edge of the current line with an ellipsis. Right inserts the whole continuation. Ctrl+Z undoes the insertion.
 
 - **Ctrl+Space** opens available choices, even from empty input or after a space. For example, type `addship ` and press Ctrl+Space to browse hull and variant IDs. Providers determine which arguments have choices.
 - **Tab** completes a dropdown choice. Try `adsh` for `AddShip`. The list prefers exact matches, then prefixes, substrings and finally letters in order. Within each group it favors frequent and recent successes, including IDs used with the same command and argument position.

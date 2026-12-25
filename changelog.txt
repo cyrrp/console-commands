@@ -1,3 +1,9 @@
+Version 4.2.4 (Editor Fork)
+
+- Autocomplete, RunCode signatures, compiler messages and command help appear above the input without moving the caret or scrolling the log.
+- Long predictions fit on the current line. Right still inserts the full continuation.
+
+
 Version 4.2.3 (Editor Fork)
 
 - Fixed a crash when pressing Space after RunCode or editing code with an older Kotlin coroutines runtime.

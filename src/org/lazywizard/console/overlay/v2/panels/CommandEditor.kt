@@ -127,10 +127,17 @@ internal class CommandEditor {
 }
 
 /** Pixel positions for the console's monospaced font. Soft wraps never enter the command. */
-internal class CommandLayout(private val text: String, width: Float, cell: Float, tab: Float) {
+internal class CommandLayout(private val text: String, private val width: Float,
+                             private val cell: Float, private val tab: Float) {
     data class Row(val start: Int, val end: Int, val width: Float)
     val rows = ArrayList<Row>()
     val x = FloatArray(text.length + 1)
+    private fun advance(char: Char, position: Float) = when {
+        char == '\t' -> ceil((position + 0.001f) / tab) * tab - position
+        char.isWhitespace() && char != ' ' -> 0f
+        else -> cell
+    }
+
     val display = buildString {
         var start = 0
         var position = 0f
@@ -140,11 +147,7 @@ internal class CommandLayout(private val text: String, width: Float, cell: Float
                 start = i + 1
                 position = 0f
             } else {
-                val advance = when {
-                    char == '\t' -> ceil((position + 0.001f) / tab) * tab - position
-                    char.isWhitespace() && char != ' ' -> 0f
-                    else -> cell
-                }
+                val advance = advance(char, position)
                 if (position + advance > width && i > start && !char.isLowSurrogate()) {
                     rows.add(Row(start, i, position))
                     append('\n')
@@ -158,6 +161,27 @@ internal class CommandLayout(private val text: String, width: Float, cell: Float
             x[i + 1] = position
         }
         rows.add(Row(start, text.length, position))
+    }
+
+    // Ghost text may fill the last editable row but must never add a row of its own.
+    // Right still accepts the original suffix, including any hidden lines.
+    fun inlinePrediction(suffix: String): String {
+        var position = rows.last().width
+        val dots = ((width - position) / cell).toInt().coerceIn(0, 3)
+        if (dots == 0) return ""
+        var end = 0
+        var beforeDots = 0
+        for (ch in suffix) {
+            position += advance(ch, position)
+            if (ch == '\n' || position > width) break
+            end++
+            if (position + dots * cell <= width && !ch.isHighSurrogate()) beforeDots = end
+        }
+        return buildString {
+            for (ch in display) append(if (ch.isWhitespace()) ch else ' ')
+            if (end == suffix.length) append(suffix)
+            else append(suffix, 0, beforeDots).append(".".repeat(dots))
+        }
     }
 
     fun rowAt(at: Int) = rows.indexOfLast { it.start <= at }

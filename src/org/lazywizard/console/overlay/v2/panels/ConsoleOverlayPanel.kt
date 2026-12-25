@@ -91,6 +91,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         @JvmStatic
         var output = ""
 
+        private const val codeMenuRows = 6
         private val storage = EditorStorage.shared
         private val providers = CompletionProviders { name, failure ->
             Global.getLogger(ConsoleOverlayPanel::class.java).warn("Skipping suggestions from $name", failure)
@@ -167,12 +168,12 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         val cols = ((width - 10f) / fontSmall.calcWidth(" ", infoDraw.fontSize)).toInt().coerceAtLeast(30)
         val rows = menu.choices
         codeIndex = codeIndex.coerceIn(rows.indices)
-        val first = (codeIndex - 2).coerceIn(0, (rows.size - 6).coerceAtLeast(0))
+        val first = (codeIndex - 2).coerceIn(0, (rows.size - codeMenuRows).coerceAtLeast(0))
         infoDraw.maxWidth = Float.MAX_VALUE
         infoDraw.text = ""
         val help = "${menu.owner}    ${codeIndex + 1}/${rows.size}    Up/Down select    ${EditorKey.COMPLETE.label()} insert    Esc dismiss"
         infoDraw.append(help.take(cols), ConsoleV2Settings.matchColor)
-        for (i in first until minOf(first + 6, rows.size)) {
+        for (i in first until minOf(first + codeMenuRows, rows.size)) {
             val label = rows[i].label.replace('\n', ' ')
             val shown = if (label.length > cols - 2) label.take(cols - 5) + "..." else label
             if (i == codeIndex) infoDraw.append("\n> $shown", Color.WHITE)
@@ -501,7 +502,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             addSyntaxHighlighting()
         }
         inputDraw.triggerRebuildIfNeeded()
-        var textHeight = inputDraw.fontSize * lines.rows.size
+        val textHeight = inputDraw.fontSize * lines.rows.size
         val showInput = input.isEmpty() || input.isNotBlank()
 
         cursorDraw.baseColor = Misc.getBasePlayerColor()
@@ -511,17 +512,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         val suffix = prediction()
         val syntax = if (suffix.isEmpty() && !browsing) getCurrentSyntax() else ""
         if (suffix.isNotEmpty()) {
-            // Reserve exactly the same columns and tab stops as the typed text. Wrap the
-            // preview independently so it never changes the editable offsets or history.
-            val preview = layout(input + suffix).display.substring(lines.display.length)
-            val rows = preview.split('\n', limit = 4)
-            val shown = if (rows.size <= 3) preview else
-                rows[0] + "\n" + rows[1] + "\n" + rows[2].dropLast(3) + "..."
-            syntaxDraw.text = buildString {
-                for (ch in lines.display) append(if (ch.isWhitespace()) ch else ' ')
-                append(shown)
-            }
-            textHeight += inputDraw.fontSize * shown.count { it == '\n' }
+            syntaxDraw.text = lines.inlinePrediction(suffix)
             syntaxDraw.baseColor = Color(125, 145, 161)
         } else {
             syntaxDraw.text = syntax
@@ -529,10 +520,14 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         }
         syntaxDraw.triggerRebuildIfNeeded()
 
-        var extraHeight = Math.max(compileDraw.height, infoDraw.height)
-
-        var textfield = ConsoleTextfield(element, width-widthOffset, 30f+textHeight+extraHeight)
-        textfield.position.inTL(width/2-textfield.width/2, height-textfield.height-30)
+        // Only editable rows affect the field or the log. Transient overlays stack
+        // upward from the same edge, even when the compiler responds between keys.
+        val fieldWidth = width - widthOffset
+        val fieldLeft = widthOffset / 2
+        val fieldHeight = 30f + textHeight
+        val fieldTop = height - fieldHeight - 30f
+        val textfield = ConsoleTextfield(element, fieldWidth, fieldHeight)
+        textfield.position.inTL(fieldLeft, fieldTop)
 
         textfield.render {
             arrowDraw.draw(textfield.x+10, textfield.y+textfield.height-10)
@@ -548,19 +543,11 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             }
 
             val word = getWordsWithIndex().lastOrNull()
-            if (suffix.isNotEmpty()) {
+            if (suffix.isNotEmpty() && syntaxDraw.height > 0f) {
                 syntaxDraw.draw(left, top)
             } else if (word != null && syntax.isNotBlank() && cursorIndex == input.length &&
                 word.first + word.second.length == cursorIndex - 1) {
                 syntaxDraw.draw(left + caretX, top - caretY)
-            }
-
-            if (view != null) {
-                view.render(left, top - textHeight - 7f, infoDraw)
-            } else if (compileDraw.text.isNotBlank()) {
-                compileDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-compileDraw.fontSize-textHeight)
-            } else if (infoDraw.text.isNotBlank()) {
-                infoDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-infoDraw.fontSize-textHeight)
             }
 
             if (ConsoleV2Settings.showRAMandVRAMusage) {
@@ -568,21 +555,39 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             }
         }
 
-        /*var label2 = textContainer.innerElement.addPara(content, 0f)
-        label2.position.inTL(0f, 0f)*/
-
-        //println("Width: "+label2.computeTextWidth(label2.text))
-
         val matches = visibleSuggestions()
         lastMatchesDisplayed.clear()
+        var popupBottom = fieldTop - 4f
         if (matches.isNotEmpty()) {
-            addSuggestionWidget(matches, element, textfield.x+innerSizeReduction+widthUntilWordStart, height-textfield.height-30)
+            val wordX = fieldLeft + innerSizeReduction + widthUntilWordStart
+            addSuggestionWidget(matches, element, wordX, popupBottom)
+            popupBottom -= suggestionHeight(matches.size) + 4f
             lastMatchesDisplayed.addAll(matches)
         }
 
-        return MathUtils.clamp(textHeight+extraHeight-inputDraw.fontSize, 0f, Float.MAX_VALUE)
-        //println(getWords())
+        val message = if (compileDraw.text.isNotBlank()) compileDraw else infoDraw
+        if (message.text.isNotBlank()) {
+            // Reserve a stable header and six signature rows while IntelliSense
+            // filters its results so the selected row doesn't bounce either.
+            val contentHeight = if (code != null) (1 + codeMenuRows) * infoDraw.fontSize else message.height
+            val popup = popupPanel(element, fieldWidth, contentHeight + 16f)
+            popup.position.inTL(fieldLeft, popupBottom - popup.height)
+            popup.render {
+                val left = popup.x + innerSizeReduction
+                val top = popup.y + popup.height - 8f
+                if (view != null) view.render(left, top, message) else message.draw(left, top)
+            }
+        }
+        return textHeight - inputDraw.fontSize
     }
+
+    private fun popupPanel(element: TooltipMakerAPI, width: Float, height: Float) =
+        BaseConsoleElement(element, width, height).apply {
+            enableTransparency = true
+            renderBorder = false
+            backgroundColor = Color(15, 15, 20)
+            backgroundAlpha = 0.97f
+        }
 
     //Go through the entire text, replace with colored inputs for runcodes
     fun addSyntaxHighlighting() {
@@ -774,65 +779,36 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         return syntax
     }
 
+    private fun suggestionHeight(count: Int) = count * completionDraw.fontSize + 8f
+
     fun addSuggestionWidget(matches: List<String>, element: TooltipMakerAPI, locationX: Float, locationY: Float) {
-        var bWidth = 200f
-        var sbHeightOffset = 2
-        var sbHeight = completionDraw.fontSize + sbHeightOffset
-
-        var background = BaseConsoleElement(element, bWidth, 160f).apply {
+        val rowHeight = completionDraw.fontSize
+        val width = maxOf(200f, matches.maxOf { fontSmall.calcWidth(it, rowHeight) } + 20f)
+        val left = (locationX - 10f).coerceIn(0f, (parent.position.width - width).coerceAtLeast(0f))
+        val height = suggestionHeight(matches.size)
+        val top = locationY - height
+        val popup = popupPanel(element, width, height)
+        popup.position.inTL(left, top)
+        completionSelectorIndex = completionSelectorIndex.coerceIn(matches.indices)
+        BaseConsoleElement(element, width, rowHeight).apply {
             enableTransparency = true
             renderBorder = false
-            backgroundColor = Color(15, 15, 20)
-            backgroundAlpha = 0.95f // 0.5
+            backgroundColor = Color(40, 60, 75)
+            backgroundAlpha = 0.9f
+            position.inTL(left, top + 4f + rowHeight * completionSelectorIndex)
         }
-
-        var sbackground = BaseConsoleElement(element, bWidth, sbHeight).apply {
-            enableTransparency = true
-            renderBorder = false
-            backgroundColor = Color(40, 40, 45)
-            backgroundAlpha = 0.5f
-        }
-
-        var textRender = BaseConsoleElement(element, bWidth, 160f).apply {
-            enableTransparency = true
-            renderBorder = false
-            backgroundColor = Color(20, 20, 25)
-            backgroundAlpha = 0.9f // 0.5
-        }
-
-        completionSelectorIndex = MathUtils.clamp(completionSelectorIndex, 0, matches.size-1)
-
-
-        var ratio = completionDraw.fontSize / fontSmall.baseHeight
 
         var bef = getWordBeforeCursor()
         if (useTabCycling && befAtTabCycle.isNotBlank()) bef = befAtTabCycle
-        var aft = getWordAfterCursor()
-        if (useTabCycling && aftAtTabCycle.isNotBlank()) aft = aftAtTabCycle
         var word = getFullWordAtCursor()
         if (useTabCycling && fullAtTabCycle.isNotBlank()) word = fullAtTabCycle
 
         var matchColor = ConsoleV2Settings.matchColor
 
-        var total = completionDraw.fontSize/2
-        var textHeight = element.position.height - locationY - 1 + 5
-        var maxParaWidth = 0f
-        for (match in matches) {
-            var toAdd = completionDraw.fontSize
-            total += toAdd
-            var hHeight = textHeight+toAdd
-            textHeight = hHeight
-
-
-            var pWidth = match.length * completionDraw.fontSize * ratio
-            if (pWidth > maxParaWidth) {
-                maxParaWidth = pWidth
-            }
-
-            textRender.render {
-                completionDraw.text = " "
-                completionDraw.triggerRebuildIfNeeded()
-
+        popup.render {
+            // Suggestions are ranked bottom-up. Index zero selects the top row.
+            for ((i, match) in matches.withIndex()) {
+                completionDraw.text = ""
                 if (match.lowercase().startsWith(bef.lowercase())) {
                     var leftPart = match.substring(0, bef.length)
                     var rightPart = match.substring(bef.length, match.length)
@@ -856,23 +832,9 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
                     }
                 }
 
-                //completionDraw.append(match, matchColor).append(" ", matchColor)
-
-                completionDraw.draw(locationX-completionDraw.fontSize/2, hHeight)
+                completionDraw.draw(popup.x + 10f, popup.y + 4f + (i + 1) * rowHeight)
             }
-
         }
-
-        if (maxParaWidth > bWidth) {
-            bWidth = maxParaWidth + 50;
-        }
-
-        background.position.setSize(bWidth, total)
-        background.position.inTL(locationX - 10, locationY-background.height)
-
-        sbackground.position.setSize(bWidth, sbHeight)
-        sbackground.position.inTL(locationX - 10, locationY-background.height+inputDraw.fontSize*completionSelectorIndex+sbHeightOffset)
-
     }
 
   /*  fun findMatchStart(match: String) : Int {
