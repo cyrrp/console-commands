@@ -20,6 +20,7 @@ import org.lazywizard.console.ext.getGPUInfo
 import org.lazywizard.lazylib.opengl.ColorUtils.glColor
 import org.lwjgl.BufferUtils
 import org.lwjgl.Sys
+import org.lazywizard.console.compat.ClipboardRunCodeFix
 import org.lwjgl.input.Keyboard
 import org.lwjgl.input.Mouse
 import org.lwjgl.opengl.Display
@@ -484,7 +485,7 @@ internal class ConsoleOverlayInternal(private val context: CommandContext, mainC
                     }
                     // Enter to execute current command
                     else {
-                        val command = currentInput.toString()
+                        val command = ClipboardRunCodeFix.normalizeCommand(currentInput.toString())
                         when {
                             command.equals("exit", true) -> {
                                 isOpen = false
@@ -501,8 +502,8 @@ internal class ConsoleOverlayInternal(private val context: CommandContext, mainC
                     }
                 }
                 // Paste handling
-                else if (keyPressed == Keyboard.KEY_V && ctrlDown && Sys.getClipboard() != null) {
-                    val pasted = Sys.getClipboard() ?: continue
+                else if (keyPressed == Keyboard.KEY_V && ctrlDown) {
+                    val pasted = ClipboardRunCodeFix.readClipboard()
                     currentInput.insert(currentIndex, pasted)
                 }
                 // Normal typing

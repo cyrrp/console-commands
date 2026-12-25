@@ -6,3 +6,4 @@ listenerId,listenerClass,priority
 #ListListenerHighPriority,org.lazywizard.console.testing.ListOverrideTest,-10
 #ListListenerLowPriority,org.lazywizard.console.testing.ListOverrideTest2,-11
 AddSpecialSuggestionsListener,org.lazywizard.console.listeners.AddSpecialSuggestionsListener,0
+EditorCompletionListener,org.lazywizard.console.overlay.v2.panels.CompletionListener,-20

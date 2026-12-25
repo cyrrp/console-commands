@@ -1,0 +1,45 @@
+package org.lazywizard.console.overlay.v2.panels
+
+fun checkBrowser() {
+    val rows = listOf(EntityRow("Paragon", "paragon", "Ship", "Example"),
+        EntityRow("Wolf", "wolf", "Ship", "Faction pack"),
+        EntityRow("Alpha Wolf", "alpha_wolf", "Ship", "Example"))
+    val pages = listOf(EntityPage("All", rows), EntityPage("Ships", rows),
+        EntityPage("Weapons", listOf(EntityRow("Pulse Laser", "pulse_id", "Weapon"))))
+    val draft = CommandEditor().apply { load("addship par 5", 11) }
+    val picker = EntityBrowser(draft, false, pages)
+    check(picker.page.title == "Ships" && picker.initialQuery == "par")
+    check(picker.current?.id == "paragon")
+    picker.insert()
+    check(draft.text == "addship paragon 5" && draft.cursor == 15)
+    picker.filter("WOLF")
+    check(picker.current?.id == "wolf")
+    picker.filter("wolf example")
+    check(picker.matches.single().id == "alpha_wolf")
+    picker.cycle(1, "wolf")
+    check(picker.current == null)
+    picker.insert()
+    check(draft.text == "addship paragon 5")
+    picker.cycle(1, "")
+    check(picker.page.title == "All")
+    picker.cycle(-1, "pulse")
+    check(picker.current?.id == "pulse_id")
+    draft.load("addship")
+    EntityBrowser(draft, false, pages).insert()
+    check(draft.text == "addship paragon")
+    draft.load("a \"hull\" b", 3)
+    draft.move(7, true)
+    val inspect = EntityBrowser(draft, true, pages)
+    inspect.move(100)
+    check(inspect.index == 2)
+    inspect.move(-1)
+    inspect.insert()
+    check(draft.text == "a \"wolf\" b")
+    val large = EntityPage("Ships", List(20000) { EntityRow("Ship $it", "hull_$it", "Ship") })
+    val all = EntityBrowser(draft, false, listOf(large))
+    all.move(20000)
+    check(all.firstVisible == 19994)
+    all.filter("hull_19999")
+    check(all.current?.id == "hull_19999" && all.firstVisible == 0)
+    println("Picker filters, navigation and ID insertion passed")
+}

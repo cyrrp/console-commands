@@ -15,6 +15,10 @@ console_matchColor,Autocompletion text color,Color,#aadeff,,Adjust the color of 
 ,,,,,,,,
 console_autocompleteHeader,Autocomplete & Suggestion,Header,Autocomplete & Suggestion,,,,,
 console_enableAutocomplete,Enable autocomplete & suggestions,Boolean,true,,"When enabled, provides a window with suggestions for command and argument autocompletion. Can be scrolled with the up & down arrow keys, and completed with pressing tab.",,,
+console_intelliSense,RunCode IntelliSense,Boolean,true,,"Show API types and member signatures while editing RunCode. Requires autocomplete.",,,
+console_draftRecovery,Draft recovery,Radio,Automatic,"Automatic,Manual,Off","Keep one unfinished command per campaign or combat context on disk. Automatic reopens it. Manual restores with the draft shortcut. Off disables storage and recall.",,,
+console_learnCommands,Learn successful commands,Boolean,true,,"Rank suggestions and show inline predictions using successful commands stored locally. Disable to stop learning and hide predictions. Right accepts the rest and Ctrl+Right accepts one word.",,,
+console_fuzzyMatches,Fuzzy matching,Boolean,true,,"Match letters in order even when separated. For example adsh finds AddShip.",,,
 console_contextSensitiveSuggestions,Context sensitive suggestions,Boolean,false,,"If enabled, will only provide suggestions for commands that can be used in the current state of the game (Campaign, Combat, AtMarket, etc)",,,
 console_enableTabCycling,Enable tab cycling,Boolean,false,,"When enabled, allows pressing tab to cycle through the available autocompletions one at a time. Enabling this option disables the automatic gap added after normal autocompletes.",,,
 console_autocompletionsCount,Autocompletions display count,Int,20,,Sets the maximum of how many suggestions can be displayed at a time.,5,40,
@@ -34,3 +38,25 @@ console_legacyText,Legacy Console,Text,"If you want to use the legacy console, i
 
 The legacy console does not use any settings from this screen. 
 Configure it with the LegacyConsoleSettings command in the console.",,,,,
+console_editorKeys,Editor hotkeys,Header,Editor hotkeys,,,,,Hotkeys
+console_keyHint,Shortcut tips,Text,Choose distinct key combinations. Bare letters replace typing that letter. Escape and Enter are reserved.,,,,,Hotkeys
+console_editorPickerKey,Entity picker,Keycode,25,,Key for entity picker.,,,Hotkeys
+console_editorPickerModifier,Entity picker modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorInspectorKey,Inspector,Keycode,23,,Key for inspector.,,,Hotkeys
+console_editorInspectorModifier,Inspector modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorSearchKey,History search,Keycode,19,,Key for history search.,,,Hotkeys
+console_editorSearchModifier,History search modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorSuggestKey,Show suggestions,Keycode,57,,Key for show suggestions.,,,Hotkeys
+console_editorSuggestModifier,Show suggestions modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorCompleteKey,Accept suggestion,Keycode,15,,Key for accept suggestion.,,,Hotkeys
+console_editorCompleteModifier,Accept suggestion modifier,Radio,None,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorRestoreKey,Restore draft,Keycode,32,,Key for restore draft.,,,Hotkeys
+console_editorRestoreModifier,Restore draft modifier,Radio,Ctrl+Shift,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorOlderKey,Older history,Keycode,200,,Key for older history.,,,Hotkeys
+console_editorOlderModifier,Older history modifier,Radio,Alt,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorNewerKey,Newer history,Keycode,208,,Key for newer history.,,,Hotkeys
+console_editorNewerModifier,Newer history modifier,Radio,Alt,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorAcceptKey,Accept prediction,Keycode,205,,Key for accept prediction.,,,Hotkeys
+console_editorAcceptModifier,Accept prediction modifier,Radio,None,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_editorWordKey,Accept predicted word,Keycode,205,,Key for accept predicted word.,,,Hotkeys
+console_editorWordModifier,Accept predicted word modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys

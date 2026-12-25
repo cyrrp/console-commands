@@ -32,7 +32,7 @@ import org.lazywizard.console.overlay.v2.settings.ConsoleV2Settings
 import org.lazywizard.lazylib.JSONUtils
 import org.lazywizard.lazylib.JSONUtils.CommonDataJSONObject
 import org.lazywizard.lazylib.MathUtils
-import org.lwjgl.Sys
+import org.lazywizard.console.compat.ClipboardRunCodeFix
 import org.lwjgl.input.Keyboard
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL11.GL_ONE
@@ -42,7 +42,8 @@ import java.awt.Color
 import java.lang.management.ManagementFactory
 import java.lang.management.MemoryUsage
 import java.text.DecimalFormat
-import java.util.regex.Pattern
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 
 class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPanelPlugin() {
 
@@ -61,6 +62,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         var COMMAND_HISTORY_PATH = "config/lw_console_command_history.json"
         var COMMAND_HISTORY_KEY = "commandHistory"
+        private var runCodeIndex: RunCodeIndex? = null
         private lateinit var lastCommandsJson: CommonDataJSONObject
 
         @JvmStatic
@@ -68,6 +70,13 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         @JvmStatic
         fun loadStaticVariables() {
+            CompletionStore.load()
+            EditorDrafts.load()
+            try {
+                runCodeIndex = RunCodeIndex(Global.getSettings().loadText("data/console/editor_api.tsv"))
+            } catch (e: Exception) {
+                Global.getLogger(ConsoleOverlayPanel::class.java).warn("RunCode suggestions unavailable", e)
+            }
             lastCommandsJson = JSONUtils.loadCommonJSON(COMMAND_HISTORY_PATH)
             var lastCommandsArray = lastCommandsJson.optJSONArray(COMMAND_HISTORY_KEY) ?: JSONArray()
 
@@ -96,9 +105,81 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     }
 
-    var input = ""
+    private var editor = CommandEditor()
+    // Keep the accessors used by History and third-party commands.
+    var input: String
+        get() = editor.text
+        set(value) {
+            editor.load(value)
+            resetCompletion()
+        }
     var lastInput = input
-    var cursorIndex = input.length
+    var cursorIndex: Int
+        get() = editor.cursor
+        set(value) = editor.move(value)
+
+    private var search: CompletionSearch? = null
+    private var browser: EntityBrowser? = null
+    private var catalog: List<EntityPage>? = null
+    private val browsing get() = search != null || browser != null
+    private val targets = if (context.isInCampaign) EntityInspector.capture() else null
+    private var explicitSuggestions = false
+    private var dismissedCodeMenu = false
+    private var codeIndex = 0
+
+    private fun codeMenu(): RunCodeIndex.Menu? {
+        if (browsing || editor.selected || lastCommandIndex != 0 || dismissedCodeMenu ||
+            !ConsoleV2Settings.intelliSense || !ConsoleV2Settings.enableAutocomplete ||
+            !input.startsWith("runcode", true)) return null
+        return runCodeIndex?.suggest(input, cursorIndex, explicitSuggestions, RunCode.macros.orEmpty(),
+            ConsoleV2Settings.maxAutocompletionsCount)
+    }
+
+    private fun showCodeMenu(menu: RunCodeIndex.Menu, width: Float) {
+        val cols = ((width - 10f) / fontSmall.calcWidth(" ", infoDraw.fontSize)).toInt().coerceAtLeast(30)
+        val rows = menu.choices
+        codeIndex = codeIndex.coerceIn(rows.indices)
+        val first = (codeIndex - 2).coerceIn(0, (rows.size - 6).coerceAtLeast(0))
+        infoDraw.maxWidth = Float.MAX_VALUE
+        infoDraw.text = ""
+        val help = "${menu.owner}    ${codeIndex + 1}/${rows.size}    Up/Down select    ${EditorKey.COMPLETE.label()} insert    Esc dismiss"
+        infoDraw.append(help.take(cols), ConsoleV2Settings.matchColor)
+        for (i in first until minOf(first + 6, rows.size)) {
+            val label = rows[i].label.replace('\n', ' ')
+            val shown = if (label.length > cols - 2) label.take(cols - 5) + "..." else label
+            if (i == codeIndex) infoDraw.append("\n> $shown", Color.WHITE)
+            else infoDraw.append("\n  $shown")
+        }
+    }
+
+    private fun recoverDraft(manual: Boolean): Boolean {
+        if (ConsoleV2Settings.draftRecovery == "Off" ||
+            (!manual && ConsoleV2Settings.draftRecovery != "Automatic")) return false
+        if (!EditorDrafts.recover(context, editor, manual)) return false
+        resetCompletion()
+        lastCommandIndex = 0
+        draft = null
+        return true
+    }
+
+    private fun saveDraft() {
+        if (ConsoleV2Settings.draftRecovery == "Off") return
+        val pending = draft ?: browser?.original ?: search?.original ?: editor
+        if (pending.text.isNotEmpty() || ConsoleV2Settings.draftRecovery == "Automatic")
+            EditorDrafts.save(context, pending)
+    }
+
+    private val learning get() = ConsoleV2Settings.learnCommands && ConsoleV2Settings.enableAutocomplete
+    private val learned get() = CompletionStore.forContext(context)
+    private fun prediction(): String {
+        if (!learning || browsing || lastCommandIndex != 0 || editor.selected ||
+            cursorIndex != input.length || input.isBlank()) return ""
+        return learned.prediction(input)
+    }
+
+    private var inputWidth = Float.MAX_VALUE
+    private fun layout(text: String = input) = CommandLayout(text, inputWidth,
+        fontSmall.calcWidth(" ", inputDraw.fontSize), inputDraw.fontSize * 2f)
 
     public var inputColor = ConsoleV2Settings.textInputColor
     public var logColor = ConsoleV2Settings.textOutputColor
@@ -211,6 +292,10 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         parent.position.inTL(0f, 0f)
 
         setRamVramText()
+        if (recoverDraft(false)) {
+            lastInput = input
+            updateCompilePreview()
+        }
         recreatePanel()
     }
 
@@ -311,6 +396,28 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     }
 
+    private fun drawSelection(lines: CommandLayout, left: Float, top: Float, start: Int, end: Int) {
+        if (start == end) return
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT or GL11.GL_COLOR_BUFFER_BIT or GL11.GL_CURRENT_BIT)
+        GL11.glDisable(GL11.GL_TEXTURE_2D)
+        GL11.glDisable(GL11.GL_CULL_FACE)
+        GL11.glEnable(GL11.GL_BLEND)
+        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA)
+        GL11.glColor4f(0.23f, 0.53f, 0.82f, 0.55f)
+        for ((index, row) in lines.rows.withIndex()) {
+            if (start > row.end || end <= row.start) continue
+            val x1 = lines.x[maxOf(start, row.start)]
+            val x2 = when {
+                end < row.end -> lines.x[end]
+                end > row.end -> row.width + 3f // make selected newlines visible
+                else -> row.width
+            }
+            val y = top - index * inputDraw.fontSize
+            GL11.glRectf(left + x1, y - inputDraw.fontSize, left + x2, y)
+        }
+        GL11.glPopAttrib()
+    }
+
     //Returns the additional size of the textfield, ignoring the base size.
     fun createTextfield(panel: UIPanelAPI, element: TooltipMakerAPI, widthOffset: Float) : Float {
 
@@ -319,123 +426,79 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         var innerSizeReduction = 30f
 
-        //Ensure that cursor is clamped in to the input size
-        cursorIndex = MathUtils.clamp(cursorIndex, 0, input.length)
-
-        var isRuncode = input.lowercase().trimStart().startsWith("runcode")
+        val code = codeMenu()
+        val isRuncode = !browsing && input.trimStart().startsWith("runcode", true)
         if (!isRuncode) {
             compileError = ""
         }
-        compileDraw.text = compileError
+        compileDraw.text = if (code == null) compileError else ""
         compileDraw.maxWidth = width-widthOffset-innerSizeReduction
         compileDraw.triggerRebuildIfNeeded()
 
-        var currentCommand = getCommand()
-        if (currentCommand != null && currentCommand.commandClass != RunCode::class.java && ConsoleV2Settings.showCommandInfo) {
+        val currentCommand = if (!browsing) getCommand() else null
+        val view = browser?.let { EntityView(it, width - widthOffset - innerSizeReduction - 15f) }
+        infoDraw.maxWidth = width-widthOffset-innerSizeReduction
+        if (code != null) {
+            showCodeMenu(code, width - widthOffset - innerSizeReduction)
+        } else if (view != null) {
+            view.prepare(infoDraw)
+        } else if (search != null) {
+            infoDraw.text = search!!.label()
+        } else if (currentCommand != null && currentCommand.commandClass != RunCode::class.java && ConsoleV2Settings.showCommandInfo) {
             infoDraw.text = currentCommand.help
         } else {
             infoDraw.text = ""
         }
-        infoDraw.maxWidth = width-widthOffset-innerSizeReduction
         infoDraw.triggerRebuildIfNeeded()
 
-        var wordPartBeforeCursor = getWordBeforeCursor()
-        var wordAtCursor = getFullWordAtCursor()
-        var indexOfWord = getSubstringBeforeCursor().lastIndexOf(wordPartBeforeCursor) //Find out where to place the autocomplete panel
-        var metNewLine = false
-        var metWordStart = false
-
-        val scaleFactor = inputDraw.fontSize / fontSmall.baseHeight
-        var maxWidth = width - widthOffset - innerSizeReduction - 15
-        var sizeSoFar = 0f
-        var reconstruction = ""
-        var offsetCorrection = 0
-        var reconIndex = 0
-        var widthUntilWordStart = -1f
-        var lastChar: ConsoleFont.LazyChar? = null
-
-        for (char in input) {
-            reconstruction += char
-
-            if (char == '\n') {
-                sizeSoFar = 0f
-                metNewLine = true
-                continue
-            }
-
-            if (reconIndex >= indexOfWord) {
-                metWordStart = true
-            }
-
-            if (widthUntilWordStart == -1f && metWordStart && !metNewLine) {
-                widthUntilWordStart = sizeSoFar;
-            }
-
-            var ch = fontSmall.getChar(char)
-            val kerning = if (lastChar != null) ch.getKerning(lastChar.id).toFloat() else 0f
-            val charWidth = (kerning + ch.advance) * scaleFactor
-            sizeSoFar += charWidth
-            lastChar = ch
-            //sizeSoFar += (inputDraw.fontSize-1) * scaleFactor
-
-            if (sizeSoFar >= maxWidth) {
-                reconstruction += "\n"
-
-                //Needed to display the cursor correctly within the reconstructed string display
-                if (reconIndex < cursorIndex) {
-                    offsetCorrection += 1
-                }
-
-                sizeSoFar = 0f;
-
-            }
-            reconIndex++
-        }
-
-        inputDraw.text = reconstruction + " "
+        inputWidth = width - widthOffset - innerSizeReduction - 15f
+        val lines = layout()
+        val selectionStart = editor.start
+        val selectionEnd = editor.end
+        val caretX = lines.x[cursorIndex]
+        val caretY = lines.rowAt(cursorIndex) * inputDraw.fontSize
+        val widthUntilWordStart = lines.x[getWordBeforeIndex()]
+        inputDraw.text = lines.display + " "
         inputDraw.baseColor = inputColor
         if (input.isEmpty()) {
             inputDraw.baseColor = Misc.getGrayColor()
-            inputDraw.text = CommonStrings.INPUT_QUERY
-        } else if (input.isBlank()) {
-            inputDraw.text = " ".repeat(300) + "." //Small hack because LazyFont does not update paragraphs that are blank
+            inputDraw.text = when {
+                search != null -> "Search history..."
+                browser?.inspecting == true -> "Filter fields or IDs..."
+                browser != null -> "Search by name, ID or mod..."
+                else -> CommonStrings.INPUT_QUERY
+            }
         }
-        //inputDraw.maxWidth = width-widthOffset-innerSizeReduction
-        if (input.lowercase().trimStart().startsWith("runcode") && ConsoleV2Settings.useRuncodeHighlighting) {
+        if (isRuncode && ConsoleV2Settings.useRuncodeHighlighting) {
             addSyntaxHighlighting()
         }
         inputDraw.triggerRebuildIfNeeded()
-        var textWidth = inputDraw.width
+        var textHeight = inputDraw.fontSize * lines.rows.size
+        val showInput = input.isEmpty() || input.isNotBlank()
 
-
-        var textHeight = Math.max(inputDraw.height, inputDraw.fontSize) //Height is 0 if theres no characters yet
-        //Another dumb hack
-        if (reconstruction.isBlank()) {
-            textHeight = inputDraw.fontSize * (1+reconstruction.count { it == '\n' })
-        }
-
-        var matchedString = ""
-        var p = Pattern.compile("[\\s\\S&&[^\\n]]+")
-        for (c in reconstruction) {
-            if (!p.matcher(c.toString()).matches()) {
-                matchedString += c
-            } else {
-                matchedString += " "
-            }
-        }
-
-        var cursorText = matchedString.substring(0, cursorIndex+offsetCorrection)
-
-        //cursorDraw.text = " ".repeat(cursorIndex) + "|"
-        cursorDraw.text = cursorText + "|"
         cursorDraw.baseColor = Misc.getBasePlayerColor()
         //cursorDraw.maxWidth = inputDraw.maxWidth
         cursorDraw.triggerRebuildIfNeeded()
 
-        var syntax = getCurrentSyntax()
-        syntaxDraw.text = cursorText + syntax
-        syntaxDraw.baseColor = Color(188, 190, 196)
-        //syntaxDraw.maxWidth = inputDraw.maxWidth
+        val suffix = prediction()
+        val syntax = if (suffix.isEmpty() && !browsing) getCurrentSyntax() else ""
+        if (suffix.isNotEmpty()) {
+            // Reserve exactly the same columns and tab stops as the typed text. Wrap the
+            // preview independently so it never changes the editable offsets or history.
+            val preview = layout(input + suffix).display.substring(lines.display.length)
+            val rows = preview.split('\n', limit = 4)
+            val shown = if (rows.size <= 3) preview else
+                rows[0] + "\n" + rows[1] + "\n" + rows[2].dropLast(3) + "..."
+            syntaxDraw.text = buildString {
+                for (ch in lines.display) append(if (ch.isWhitespace()) ch else ' ')
+                append(shown)
+            }
+            textHeight += inputDraw.fontSize * shown.count { it == '\n' }
+            syntaxDraw.baseColor = Color(125, 145, 161)
+        } else {
+            syntaxDraw.text = syntax
+            syntaxDraw.baseColor = Color(188, 190, 196)
+        }
         syntaxDraw.triggerRebuildIfNeeded()
 
         var extraHeight = Math.max(compileDraw.height, infoDraw.height)
@@ -445,22 +508,31 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         textfield.render {
             arrowDraw.draw(textfield.x+10, textfield.y+textfield.height-10)
-            inputDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-15)
+            val left = textfield.x + innerSizeReduction
+            val top = textfield.y + textfield.height - 15f
+            drawSelection(lines, left, top, selectionStart, selectionEnd)
+            if (showInput) inputDraw.draw(left, top)
 
             if (cursorBlink) {
-                cursorDraw.draw(textfield.x+innerSizeReduction-cursorDraw.fontSize/4+1, textfield.y+textfield.height-13)
-                cursorDraw.draw(textfield.x+innerSizeReduction-cursorDraw.fontSize/4+1, textfield.y+textfield.height-17)
+                val x = left + caretX - cursorDraw.fontSize / 4 + 1
+                cursorDraw.draw(x, top - caretY + 2)
+                cursorDraw.draw(x, top - caretY - 2)
             }
 
-            var word = getWordsWithIndex().lastOrNull()
-            if (word != null && syntax.isNotBlank() && word.first+word.second.length == cursorIndex-1) {
-                syntaxDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-15)
+            val word = getWordsWithIndex().lastOrNull()
+            if (suffix.isNotEmpty()) {
+                syntaxDraw.draw(left, top)
+            } else if (word != null && syntax.isNotBlank() && cursorIndex == input.length &&
+                word.first + word.second.length == cursorIndex - 1) {
+                syntaxDraw.draw(left + caretX, top - caretY)
             }
 
-            if (compileError.isNotBlank()) {
-                compileDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-compileDraw.fontSize-inputDraw.height)
+            if (view != null) {
+                view.render(left, top - textHeight - 7f, infoDraw)
+            } else if (compileDraw.text.isNotBlank()) {
+                compileDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-compileDraw.fontSize-textHeight)
             } else if (infoDraw.text.isNotBlank()) {
-                infoDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-infoDraw.fontSize-inputDraw.height)
+                infoDraw.draw(textfield.x+innerSizeReduction, textfield.y+textfield.height-8-infoDraw.fontSize-textHeight)
             }
 
             if (ConsoleV2Settings.showRAMandVRAMusage) {
@@ -473,12 +545,9 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
         //println("Width: "+label2.computeTextWidth(label2.text))
 
-        var matches = filterForMatches()
+        val matches = visibleSuggestions()
         lastMatchesDisplayed.clear()
-
-
-
-        if (canShowSuggestions() && widthUntilWordStart != -1f) {
+        if (matches.isNotEmpty()) {
             addSuggestionWidget(matches, element, textfield.x+innerSizeReduction+widthUntilWordStart, height-textfield.height-30)
             lastMatchesDisplayed.addAll(matches)
         }
@@ -573,23 +642,16 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
     }
 
 
-    fun canShowSuggestions() : Boolean {
-        var matches = filterForMatches()
-        var wordPartBeforeCursor = getWordBeforeCursor()
+    fun canShowSuggestions() = visibleSuggestions().isNotEmpty()
 
-        var currentWords = getWordsWithIndex()
-        var isToFarAway = true
-        if (currentWords.size <= 1) isToFarAway = false //Ignore this bool for the command
-        else {
-            var last = currentWords.get(currentWords.size-1)
-            var secondToLast = currentWords.get(currentWords.size-2)
-
-            //If theres two spaces inbetween inputs its invalid for completion and wont show up.
-            var diff = Math.abs(secondToLast.first + secondToLast.second.length - last.first)
-            if (diff <= last.second.length+1) isToFarAway = false
-        }
-
-        return !isToFarAway && matches.isNotEmpty() && (wordPartBeforeCursor.isNotBlank())/* && widthUntilWordStart != -1f*/
+    private fun visibleSuggestions(): List<String> {
+        if (browsing || lastCommandIndex != 0 || editor.selected ||
+            input.startsWith("runcode ", true)) return emptyList()
+        if (!explicitSuggestions && getWordBeforeCursor().isBlank()) return emptyList()
+        // Providers receive the final argument index. Never complete an earlier argument
+        // using suggestions for a different one.
+        if (getWordAfterIndex() < input.length - cursorIndex || '\n' in input) return emptyList()
+        return filterForMatches()
     }
 
     var maxMatches = ConsoleV2Settings.maxAutocompletionsCount
@@ -603,94 +665,41 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             return suggestionsForTabCycle
         }
 
-        var word = getFullWordAtCursor()
-        var matches: MutableList<String> = ArrayList<String>()
-
-        var words = getWordsWithIndex()
-        var last = words.lastOrNull()
-        if (last == null || last.second.isBlank()) {
-            return matches
-        }
-
-        //Select command or argument suggestions
-        var completions = ArrayList<String>()
-        if (words.size == 1) {
-
-            if (ConsoleV2Settings.useContextSensitiveSuggestions) {
-                var commands = CommandStore.getApplicableCommands(context)
-                completions.addAll(commands)
-            } else {
-                var commands = CommandStore.getLoadedCommands()
-                completions.addAll(commands)
-            }
+        val word = getFullWordAtCursor()
+        val words = getWordsWithIndex().map { it.second }
+        val previous = if (word.isEmpty()) words else words.dropLast(1)
+        val options = ArrayList<String>()
+        if (previous.isEmpty()) {
+            options.addAll(if (ConsoleV2Settings.useContextSensitiveSuggestions)
+                CommandStore.getApplicableCommands(context) else CommandStore.getLoadedCommands())
         } else {
-            var stored = getCommand()
-            var withoutCommand = words.filter { words.first() != it }
-            var previous = withoutCommand.filter { withoutCommand.last() != it }.map { it.second }
-            if (stored != null) {
-                var command = stored.commandClass.newInstance()
-
-                if (command is BaseCommandWithSuggestion) {
-                    completions.addAll(command.getSuggestions(withoutCommand.size-1, previous, context))
-                }
-
-                for (listener in listeners) {
-                    if (listener is CommandListenerWithSuggestion) {
-                        var suggestions = listener.getSuggestions(stored.name, withoutCommand.size-1, previous, context)
-                        if (suggestions != null && suggestions.isNotEmpty()) {
-                            completions.addAll(suggestions)
-                        }
-                    }
+            val stored = getCommand() ?: return emptyList()
+            val args = previous.drop(1)
+            val command = stored.commandClass.getDeclaredConstructor().newInstance()
+            if (command is BaseCommandWithSuggestion) {
+                options.addAll(command.getSuggestions(args.size, args, context))
+            }
+            for (listener in listeners) {
+                if (listener is CommandListenerWithSuggestion) {
+                    listener.getSuggestions(stored.name, args.size, args, context)?.let { options.addAll(it) }
                 }
             }
         }
-
-        var count = 0
-        for (completion in completions) {
-            //if (!completion.lowercase().startsWith(word.lowercase())) continue
-            if (!completion.lowercase().contains(word.lowercase())) continue
-            matches.add(completion)
-        }
-
-        //matches = matches.sortedBy { it == word }.toMutableList()
-
-        //Exact match / Alphabetical / Starts with
-        matches = matches.sortedWith(compareBy<String> { it == word }.thenBy { it.lowercase().startsWith(word.lowercase()) }.thenByDescending { it }).toMutableList()
-
-        while (matches.size > maxMatches) {
-            matches.removeFirst()
-        }
-
-        return matches
+        val boosts = if (learning) learned.boosts(previous) else emptyMap()
+        return CompletionMemory.rank(options, word, boosts, ConsoleV2Settings.fuzzyMatches, maxMatches)
     }
 
     //List of words in entire input.
     fun getWordsWithIndex() : List<Pair<Int, String>> {
         var list = ArrayList<Pair<Int, String>>()
-        //var end = nextWordIndex()
-        var end = input.length
-        var sub = input.substring(0, end)
-
-        var current = ""
-        var index = 0
-        var startIndex = 0
-        for (char in sub) {
-            index++
-            if (char != ' ') {
-                current += char
-            } else {
-                if (current.isNotBlank()) {
-                    list.add(Pair(startIndex, current))
-                    current = ""
-                }
-                startIndex = index
+        var start = 0
+        for (i in input.indices) {
+            if (input[i].isWhitespace()) {
+                if (start < i) list.add(start to input.substring(start, i))
+                start = i + 1
             }
         }
-
-        //Required for end of sentence
-        if (current.isNotBlank()) {
-            list.add(Pair(index, current))
-        }
+        if (start < input.length) list.add(start to input.substring(start))
 
         return list
     }
@@ -804,8 +813,12 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
                     completionDraw.append(begin, inputDraw.baseColor).append(highlight, matchColor).append(end, inputDraw.baseColor)
                 } else {
-                    //Should not happen, but oh well
-                    completionDraw.text = " " + match
+                    var next = 0
+                    for (ch in match) {
+                        val hit = next < word.length && ch.equals(word[next], ignoreCase = true)
+                        completionDraw.append(ch.toString(), if (hit) matchColor else inputDraw.baseColor)
+                        if (hit) next++
+                    }
                 }
 
                 //completionDraw.append(match, matchColor).append(" ", matchColor)
@@ -833,7 +846,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     fun getWordBeforeIndex() : Int {
         var before = getSubstringBeforeCursor()
-        var emptyLeft = before.lastIndexOf(" ")+1
+        var emptyLeft = before.indexOfLast { it.isWhitespace() } + 1
         return emptyLeft
     }
 
@@ -847,7 +860,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     fun getWordAfterIndex() : Int {
         var after = getSubstringAfterCursor()
-        var emptyRight = after.indexOf(" ")
+        var emptyRight = after.indexOfFirst { it.isWhitespace() }
         if (emptyRight == -1) emptyRight = after.length
         return emptyRight
     }
@@ -918,292 +931,292 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
 
 
-    //Prevent input from going towards other windows
-    override fun processInput(events: MutableList<InputEventAPI>) {
+    private fun resetCompletion() {
+        codeIndex = 0
+        dismissedCodeMenu = false
+        explicitSuggestions = false
+        completionSelectorIndex = 0
+        suggestionsForTabCycle.clear()
+        befAtTabCycle = ""
+        aftAtTabCycle = ""
+        fullAtTabCycle = ""
+        usedArrowsDuringTabCycle = false
+    }
 
-        var updatedCursor = false
-        var previousSelector = completionSelectorIndex
-        var previousOutput = output
-        var pressedTab = false
-        var pressedAny = false
-        var pressedUpDownSuggestion = false
-
-        for (event in events) {
-
-            cursorIndex = MathUtils.clamp(cursorIndex, 0, input.length)
-
-            if (event.isConsumed) continue
-            //if (!event.isKeyDownEvent) continue
-            if (event.isKeyboardEvent && (event.isKeyDownEvent || event.isRepeat))
-            {
-                pressedAny = true
-
-                if (event.eventValue == Keyboard.KEY_ESCAPE) {
-                    break
-                }
-
-                if (event.eventValue == Keyboard.KEY_LEFT) {
-                    if (event.isCtrlDown) {
-                        cursorIndex = lastWordIndex();
-                    } else {
-                        cursorIndex -= 1;
-                    }
-                    updatedCursor = true
-                    event.consume()
-                    break
-                } else if (event.eventValue == Keyboard.KEY_RIGHT) {
-                    if (event.isCtrlDown) {
-                        cursorIndex = nextWordIndex();
-                    } else {
-                        cursorIndex += 1;
-                    }
-
-                    updatedCursor = true
-                    event.consume()
-                    break
-                }
-
-                var previousLastCommandIndex = lastCommandIndex
-                if (event.eventValue == Keyboard.KEY_UP) {
-                    if (!canShowSuggestions()) {
-                        lastCommandIndex++
-                        lastCommandIndex = MathUtils.clamp(lastCommandIndex,0, lastCommands.size)
-
-                        if (previousLastCommandIndex != lastCommandIndex && lastCommandIndex != 0) {
-                            input = lastCommands.get(lastCommandIndex-1)
-
-                            //To prevent auto complete from starting while switching through
-                            if (input.lastOrNull() != ' ') {
-                                input += " "
-                            }
-
-                            Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
-                            cursorIndex = input.length
-                        }
-                    } else {
-                        pressedUpDownSuggestion = true
-                        if (suggestionsForTabCycle.isNotEmpty()){
-                            usedArrowsDuringTabCycle = true
-                        }
-                        completionSelectorIndex -= 1;
-                        if (completionSelectorIndex < 0) completionSelectorIndex = filterForMatches().size-1
-                    }
-
-                    event.consume()
-                    break
-                } else if (event.eventValue == Keyboard.KEY_DOWN) {
-
-                    if (!canShowSuggestions()) {
-                        lastCommandIndex--
-                        lastCommandIndex = MathUtils.clamp(lastCommandIndex,0, lastCommands.size)
-
-                        if (previousLastCommandIndex != lastCommandIndex) {
-                            if (lastCommandIndex == 0) {
-                                input = lastCommand
-                            } else {
-                                input = lastCommands.get(lastCommandIndex-1)
-                            }
-
-                            //To prevent auto complete from starting while switching through
-                            if (input.lastOrNull() != ' ' && lastCommandIndex != 0) {
-                                input += " "
-                            }
-
-                            Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
-                            cursorIndex = input.length
-                        }
-                    } else {
-                        pressedUpDownSuggestion = true
-                        if (suggestionsForTabCycle.isNotEmpty()){
-                            usedArrowsDuringTabCycle = true
-                        }
-                        completionSelectorIndex += 1;
-                        if (completionSelectorIndex > filterForMatches().size-1) completionSelectorIndex = 0
-                    }
-
-                    event.consume()
-                    break
-                }
-
-                if (event.eventValue == Keyboard.KEY_TAB /*|| event.eventValue == Keyboard.KEY_RETURN*/)
-                {
-                    if (lastMatchesDisplayed.isNotEmpty()) {
-                        pressedTab = true
-                        var previous = input
-
-
-                        if (useTabCycling && suggestionsForTabCycle.isNotEmpty() && !usedArrowsDuringTabCycle) {
-                            completionSelectorIndex += 1
-                            if (completionSelectorIndex >= suggestionsForTabCycle.size) {
-                                completionSelectorIndex = 0
-                            }
-                        } else if(useTabCycling && !usedArrowsDuringTabCycle) {
-                            befAtTabCycle = getWordBeforeCursor()
-                            aftAtTabCycle = getWordAfterCursor()
-                            fullAtTabCycle = getFullWordAtCursor()
-                        }
-                        usedArrowsDuringTabCycle = false
-
-                        completionSelectorIndex = MathUtils.clamp(completionSelectorIndex, 0, lastMatchesDisplayed.size-1)
-                        var completion = lastMatchesDisplayed.get(lastMatchesDisplayed.size-completionSelectorIndex-1)
-
-
-                        /*var current = getFullWordAtCursor()
-                        input = input.replace(current, "$completion ") //Add space after completion.*/
-
-                        var left = getWordBeforeIndex()
-                        var right = getWordAfterIndex()
-                        var space = " "
-                        if (useTabCycling) space = ""
-                        input = getSubstringBeforeCursor().substring(0, left) + "$completion$space" + getSubstringAfterCursor().substring(right)
-
-                        cursorIndex += input.length-previous.length
-                        Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
-
-                        if (useTabCycling) {
-                            if (suggestionsForTabCycle.isEmpty()) {
-                                suggestionsForTabCycle.addAll(lastMatchesDisplayed)
-                            }
-                        }
-
-                    }
-
-                    event.consume()
-                    break
-                }
-
-                if (event.eventValue == Keyboard.KEY_V && event.isCtrlDown)
-                {
-
-                    try {
-                        //var clipboard = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor) as String
-                        var clipboard = Sys.getClipboard()
-
-                        var before = getSubstringBeforeCursor()
-                        var after = getSubstringAfterCursor()
-                        var sizeBefore = input.length
-                        input = before
-                        for (char in clipboard)
-                        {
-                            //appendCharIfPossible(char)
-                            input += char
-                        }
-                        input += after
-                        cursorIndex += input.length-sizeBefore
-                    } catch (e: Throwable) {
-                        Console.showException("Error: Could not copy clipboard", e)
-                        e.printStackTrace()
-                    }
-
-
-                    event.consume()
-                    break
-                }
-
-                if (event.eventValue == Keyboard.KEY_BACK)
-                {
-                    var before = getSubstringBeforeCursor()
-                    var after = getSubstringAfterCursor()
-
-                    if (before.isEmpty())
-                    {
-                        event.consume()
-                        break
-                    }
-                    else if (event.isShiftDown)
-                    {
-                        /*var priorSize = input.length
-                        input = after
-                        cursorIndex -= priorSize-input.length*/
-                        input = ""
-                        cursorIndex = 0
-                        event.consume()
-                        break
-                    }
-                    else if (event.isCtrlDown)
-                    {
-                        deleteLastWord()
-                        event.consume()
-                        break
-                    }
-                    else
-                    {
-                        //playSound("ui_typer_type")
-                        //input = (input.substring(0, input.length - 1))
-
-                        input = (before.substring(0, before.length - 1)) + after
-                        event.consume()
-                        cursorIndex -= 1
-                        break
-                    }
-                }
-
-                /*if (event.isCtrlDown || event.isAltDown)
-                {
-                    event.consume()
-                    break
-                }*/
-
-                if (event.eventValue == Keyboard.KEY_RETURN) {
-
-
-                    if (event.isShiftDown) {
-                        input = getSubstringBeforeCursor() + "\n" + getSubstringAfterCursor()
-                        cursorIndex += 1
-                    } else {
-
-                        //Input needs to be reset before execution so that the history command can modify it
-                        var commandInput = input
-                        input = ""
-                        cursorIndex = 0
-
-                        when {
-                            // TODO: Ensure newlines are supported everywhere (currently replaced with spaces where not supported)
-                            commandInput.startsWith("runcode ", true) -> Console.parseInput(commandInput, context)
-                            else -> Console.parseInput(commandInput.replace('\n', ' '), context)
-                        }
-
-                        //Only save if the command entered isnt equal to the one before, and those that arent blank
-                        lastCommandIndex = 0
-                        if ( (lastCommands.getOrNull(0)?.trim() != commandInput.trim()) && commandInput.isNotBlank() && !commandInput.lowercase().startsWith("history")) {
-                            lastCommands.add(0, commandInput)
-                            if (lastCommands.size > maxSavedCommands) {
-                                lastCommands.removeLast()
-                            }
-                            lastCommandsJson.put(COMMAND_HISTORY_KEY, lastCommands)
-                            lastCommandsJson.save()
-                            lastCommand = ""
-                        }
-
-
-                        break
-                    }
-
-
-                    event.consume()
-
-                    break
-                }
-
-
-
-                var char = event.eventChar
-
-                if (isValidChar(char)) {
-                    //input += char
-                    input = getSubstringBeforeCursor() + char + getSubstringAfterCursor()
-                    cursorIndex += 1
-                    event.consume()
-                    break
-                }
-
-                //appendCharIfPossible(char)
-
+    private fun complete(matches: List<String>) {
+        explicitSuggestions = false
+        if (matches.isEmpty()) return
+        if (useTabCycling && !usedArrowsDuringTabCycle) {
+            if (suggestionsForTabCycle.isEmpty()) {
+                befAtTabCycle = getWordBeforeCursor()
+                aftAtTabCycle = getWordAfterCursor()
+                fullAtTabCycle = getFullWordAtCursor()
+            } else {
+                completionSelectorIndex = (completionSelectorIndex + 1) % matches.size
             }
         }
+        usedArrowsDuringTabCycle = false
+        completionSelectorIndex = completionSelectorIndex.coerceIn(matches.indices)
+        val completion = matches[matches.lastIndex - completionSelectorIndex]
+        val space = if (useTabCycling) "" else " "
+        editor.replace(completion + space, getWordBeforeIndex(), cursorIndex + getWordAfterIndex())
+        if (useTabCycling && suggestionsForTabCycle.isEmpty()) suggestionsForTabCycle.addAll(matches)
+        Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
+    }
 
-        if (input != lastInput && (!pressedTab)) {
-            completionSelectorIndex = 0
+    private var draft: CommandEditor? = null
+    private fun browseHistory(direction: Int) {
+        val target = (lastCommandIndex + direction).coerceIn(0, lastCommands.size)
+        if (target == lastCommandIndex) return
+        if (lastCommandIndex == 0) {
+            lastCommand = input
+            draft = editor
+            editor = CommandEditor()
+        }
+        lastCommandIndex = target
+        if (target == 0) {
+            editor = draft ?: CommandEditor().apply { load(lastCommand) }
+            draft = null
+        } else editor.load(lastCommands[target - 1])
+        resetCompletion()
+        Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
+    }
+
+    private fun submit() {
+        val command = ClipboardRunCodeFix.normalizeCommand(input)
+        if (ConsoleV2Settings.draftRecovery != "Off") EditorDrafts.save(context, null)
+        // The history command may set input and cursorIndex during parseInput.
+        editor.load("")
+        resetCompletion()
+        lastCommandIndex = 0
+        lastCommand = ""
+        draft = null
+        val line = if (command.startsWith("runcode ", true)) command else command.replace('\n', ' ')
+        val observer = if (learning) listeners.filterIsInstance<CompletionListener>().firstOrNull() else null
+        fun execute() = Console.parseInput(line, context)
+        if (observer == null) {
+            execute()
+        } else {
+            val submitted = line.trim()
+            if (observer.observe(submitted, Console.getSettings().commandSeparator, ::execute)) {
+                CompletionStore.remember(context, submitted)
+            }
+        }
+        if (command.isNotBlank() && !command.startsWith("history", true) &&
+            lastCommands.firstOrNull()?.trim() != command.trim()) {
+            lastCommands.add(0, command)
+            if (lastCommands.size > maxSavedCommands) lastCommands.removeLast()
+            lastCommandsJson.put(COMMAND_HISTORY_KEY, lastCommands)
+            lastCommandsJson.save()
+        }
+    }
+
+    private fun edit(event: InputEventAPI): Boolean {
+        return try {
+            editor.handle(event.eventValue, event.isCtrlDown, event.isShiftDown, event.isAltDown,
+                { layout() }, ClipboardRunCodeFix::readClipboard) {
+                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(it), null)
+            }
+        } catch (e: Exception) {
+            Console.showException("Could not edit console input", e)
+            true
+        }
+    }
+
+    private fun processSearch(event: InputEventAPI) {
+        val find = search
+        val key = event.eventValue
+        if (find == null) {
+            val history = if (learning) (lastCommands + learned.history).distinct() else lastCommands.toList()
+            search = CompletionSearch(editor, history)
+            editor = CommandEditor()
+            resetCompletion()
+        } else if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN || key == Keyboard.KEY_TAB) {
+            if (event.isRepeat) return
+            val match = find.current
+            if (key != Keyboard.KEY_ESCAPE && match == null) return
+            editor = find.original
+            search = null
+            if (key != Keyboard.KEY_ESCAPE && match != null) {
+                editor.replace(match, 0, input.length)
+                lastCommandIndex = 0
+                draft = null
+            }
+        } else if (key == Keyboard.KEY_UP || EditorKey.SEARCH.matches(event)) {
+            find.cycle(1)
+        } else if (key == Keyboard.KEY_DOWN) {
+            find.cycle(-1)
+        } else {
+            val before = input
+            if (!edit(event) && (!event.isCtrlDown || event.isAltDown) && isValidChar(event.eventChar))
+                editor.replace(event.eventChar.toString())
+            if (before != input) find.filter(input)
+        }
+    }
+
+    private fun openBrowser(inspect: Boolean) {
+        val pages = try {
+            if (inspect) EntityInspector.pages(context, targets)
+            else catalog ?: EntityCatalog.pages(Global.getSettings()).also { catalog = it }
+        } catch (e: RuntimeException) {
+            Console.showException("Could not read console entity data", e)
+            return
+        }
+        val picker = EntityBrowser(browser?.original ?: editor, inspect, pages)
+        browser = picker
+        editor = CommandEditor().apply { load(picker.initialQuery) }
+        resetCompletion()
+    }
+
+    private fun processBrowser(event: InputEventAPI, binding: EditorKey?) {
+        val key = event.eventValue
+        if (binding == EditorKey.PICK || binding == EditorKey.INSPECT) {
+            if (!event.isRepeat) openBrowser(binding == EditorKey.INSPECT)
+            return
+        }
+        val picker = browser ?: return
+        when {
+            key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN -> {
+                if (event.isRepeat) return
+                if (key == Keyboard.KEY_RETURN) {
+                    if (picker.current == null) return
+                    picker.insert()
+                    lastCommandIndex = 0
+                    draft = null
+                }
+                editor = picker.original
+                browser = null
+            }
+            key == Keyboard.KEY_TAB -> picker.cycle(if (event.isShiftDown) -1 else 1, input)
+            key == Keyboard.KEY_UP -> picker.move(-1)
+            key == Keyboard.KEY_DOWN -> picker.move(1)
+            key == Keyboard.KEY_PRIOR -> picker.move(-EntityBrowser.PAGE_SIZE)
+            key == Keyboard.KEY_NEXT -> picker.move(EntityBrowser.PAGE_SIZE)
+            key == Keyboard.KEY_C && event.isCtrlDown -> {
+                val id = picker.current?.id ?: return
+                picker.message = try {
+                    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(id), null)
+                    "Copied  $id"
+                } catch (_: Exception) {
+                    "Clipboard unavailable. Enter inserts the ID into your draft."
+                }
+            }
+            else -> {
+                val before = input
+                if (!edit(event) && (!event.isCtrlDown || event.isAltDown) && isValidChar(event.eventChar))
+                    editor.replace(event.eventChar.toString())
+                if (input != before) picker.filter(input)
+            }
+        }
+    }
+
+    override fun processInput(events: MutableList<InputEventAPI>) {
+        val previousSelector = completionSelectorIndex
+        val previousOutput = output
+        var updatedCursor = false
+        for (event in events) {
+            if (event.isConsumed || !event.isKeyboardEvent || !(event.isKeyDownEvent || event.isRepeat)) continue
+            val key = event.eventValue
+            if (event.isModifierKey) continue
+            val binding = if (key == Keyboard.KEY_RETURN || key == Keyboard.KEY_ESCAPE) null
+                else EditorKey.values().firstOrNull { it.matches(event) }
+            if (browser != null || (search == null && (binding == EditorKey.PICK || binding == EditorKey.INSPECT))) {
+                processBrowser(event, binding)
+                updatedCursor = true
+                event.consume()
+                if (browser == null) break
+                continue
+            }
+            if (search != null || binding == EditorKey.SEARCH) {
+                processSearch(event)
+                updatedCursor = true
+                event.consume()
+                // An accepted result is a draft. Never pass the accepting Enter on to submit().
+                if (search == null) break
+                continue
+            }
+            val historyKey = key == Keyboard.KEY_UP || key == Keyboard.KEY_DOWN
+            val code = if (key == Keyboard.KEY_ESCAPE || historyKey || binding == EditorKey.COMPLETE) codeMenu() else null
+            if (key == Keyboard.KEY_ESCAPE) {
+                if (code == null) break
+                dismissedCodeMenu = true
+                updatedCursor = true
+                event.consume()
+                continue
+            }
+            val before = input
+            val beforeCursor = cursorIndex
+            val beforeStart = editor.start
+            val beforeEnd = editor.end
+            when {
+                binding == EditorKey.RESTORE -> {
+                    if (!event.isRepeat && recoverDraft(true)) updatedCursor = true
+                }
+                binding == EditorKey.SUGGEST -> {
+                    resetCompletion()
+                    explicitSuggestions = true
+                    updatedCursor = true
+                }
+                binding == EditorKey.COMPLETE -> {
+                    if (code != null) {
+                        code.accept(editor, codeIndex)
+                        resetCompletion()
+                        dismissedCodeMenu = true
+                    } else complete(visibleSuggestions())
+                    updatedCursor = true
+                }
+                (binding == EditorKey.ACCEPT || binding == EditorKey.WORD) &&
+                    !editor.selected && cursorIndex == input.length -> {
+                    if (!event.isRepeat) {
+                        val suffix = prediction()
+                        if (suffix.isNotEmpty()) {
+                            editor.replace(if (binding == EditorKey.WORD) CompletionMemory.nextWord(suffix) else suffix)
+                            resetCompletion()
+                        }
+                    }
+                }
+                binding == EditorKey.OLDER -> browseHistory(1)
+                binding == EditorKey.NEWER -> browseHistory(-1)
+                code != null && historyKey && !event.isShiftDown && !event.isCtrlDown && !event.isAltDown -> {
+                    val count = code.choices.size
+                    codeIndex = (codeIndex + (if (key == Keyboard.KEY_UP) -1 else 1) + count) % count
+                    updatedCursor = true
+                }
+                edit(event) -> {
+                    if (input != before || cursorIndex != beforeCursor ||
+                        editor.start != beforeStart || editor.end != beforeEnd) resetCompletion()
+                }
+                historyKey -> {
+                    val matches = visibleSuggestions()
+                    val direction = if (key == Keyboard.KEY_UP) -1 else 1
+                    if (matches.isEmpty()) browseHistory(-direction)
+                    else {
+                        usedArrowsDuringTabCycle = suggestionsForTabCycle.isNotEmpty()
+                        completionSelectorIndex = (completionSelectorIndex + direction + matches.size) % matches.size
+                    }
+                }
+                key == Keyboard.KEY_RETURN && event.isShiftDown -> {
+                    editor.replace("\n")
+                    resetCompletion()
+                }
+                key == Keyboard.KEY_RETURN -> {
+                    event.consume()
+                    if (!event.isRepeat) submit()
+                    updatedCursor = true
+                    break
+                }
+                (!event.isCtrlDown || event.isAltDown) && isValidChar(event.eventChar) -> {
+                    editor.replace(event.eventChar.toString())
+                    resetCompletion()
+                }
+            }
+            if (!historyKey && binding != EditorKey.OLDER && binding != EditorKey.NEWER && input != before) {
+                lastCommandIndex = 0
+                draft = null
+            }
+            if (cursorIndex != beforeCursor || editor.start != beforeStart || editor.end != beforeEnd)
+                updatedCursor = true
+            event.consume()
         }
 
         if (output != previousOutput) {
@@ -1214,73 +1227,14 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
             Global.getSoundPlayer().playUISound("ui_button_mouseover", 1f, 0.9f)
         }
 
-        if (!pressedTab && pressedAny && !pressedUpDownSuggestion) {
-            suggestionsForTabCycle.clear() //Changed state, stop previous tab selector
-            befAtTabCycle = ""
-            aftAtTabCycle = ""
-            fullAtTabCycle = ""
-            usedArrowsDuringTabCycle = false
-        }
-
         if (input != lastInput || updatedCursor || completionSelectorIndex != previousSelector || output != previousOutput) {
 
-            //Update the saved, non-entered command when not being on the first index
-            if (lastCommandIndex == 0)  {
-                lastCommand = input
-            }
-
-            //cancel previous compile job as it will no longer provide the correct message
-            if (compileJob != null) {
-                if (compileJob?.isCancelled == false) {
-                    compileJob?.cancel()
-                }
-            }
-
-            var isRuncode = input.lowercase().trimStart().startsWith("runcode")
-            if (isRuncode && ConsoleV2Settings.showCompileErrors) {
-                //remove the "runcode" part
-
-                var runcodeIndex = input.lowercase().indexOf("runcode") + "runcode".length
-
-                if (runcodeIndex != -1) {
-                    var toCompile = input.substring(runcodeIndex, input.length).trim()
-                    if (!toCompile.endsWith(";")) {
-                        toCompile += ";"
-                    }
-
-                    // Macro support
-                    if (toCompile.contains("$")) {
-                        //System.out.println("Replacing macros");
-                        for ((key, value) in RunCode.macros) {
-                            //System.out.println(tmp.getKey() + ": " + tmp.getValue());
-                            toCompile = toCompile.replace(key, value)
-                        }
-                    }
-
-                    if (toCompile.isNotBlank()) {
-
-                        //Run compilation on another coroutine to prevent lag
-                        compileJob = compileScope.launch {
-                            delay(100) //Short delay to cancel in case other input arrived and to make the error display less flashing
-                            if (isActive) {
-                                try {
-                                    RunCode.eval.cook(toCompile)
-                                    compileError = ""
-                                } catch (e: CompileException) {
-                                    compileError = e.message ?: ""
-                                } catch (e: Exception) {
-
-                                }
-                                requiresRecreation = true
-                            }
-                        }
-                    }
-                }
-            }
-
+            if (browsing) {
+                compileJob?.cancel()
+                compileError = ""
+            } else if (input != lastInput) updateCompilePreview()
             cursorBlink = true
             cursorBlinkInterval.elapsed = 0f
-
             lastInput = input
             recreatePanel()
         }
@@ -1310,73 +1264,65 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     private fun getSubstringAfterCursor() = input.substring(cursorIndex)
 
-    private fun deleteLastWord()
-    {
-
-        var priorSize = input.length
-
-        var before = getSubstringBeforeCursor()
-        var after = getSubstringAfterCursor()
-
-        var last = before.lastIndexOf(" ")
-        if (last == before.length - 1 && last > 0)
-        {
-            last = before.substring(0, last).lastIndexOf(" ")
+    private fun updateCompilePreview() {
+        //cancel previous compile job as it will no longer provide the correct message
+        if (compileJob != null) {
+            if (compileJob?.isCancelled == false) {
+                compileJob?.cancel()
+            }
         }
 
-        if (last == -1)
-        {
-            input = after
-            cursorIndex -= priorSize-input.length
+        var isRuncode = input.lowercase().trimStart().startsWith("runcode")
+        if (isRuncode && ConsoleV2Settings.showCompileErrors) {
+            //remove the "runcode" part
+
+            var runcodeIndex = input.lowercase().indexOf("runcode") + "runcode".length
+
+            if (runcodeIndex != -1) {
+                var toCompile = input.substring(runcodeIndex, input.length).trim()
+                if (!toCompile.endsWith(";")) {
+                    toCompile += ";"
+                }
+
+                // Macro support
+                if (toCompile.contains("$")) {
+                    //System.out.println("Replacing macros");
+                    for ((key, value) in RunCode.macros) {
+                        //System.out.println(tmp.getKey() + ": " + tmp.getValue());
+                        toCompile = toCompile.replace(key, value)
+                    }
+                }
+
+                if (toCompile.isNotBlank()) {
+
+                    //Run compilation on another coroutine to prevent lag
+                    compileJob = compileScope.launch {
+                        delay(100) //Short delay to cancel in case other input arrived and to make the error display less flashing
+                        if (isActive) {
+                            try {
+                                ClipboardRunCodeFix.preview(RunCode.eval, toCompile)
+                                compileError = ""
+                            } catch (e: CompileException) {
+                                compileError = e.message ?: ""
+                            } catch (e: Exception) {
+
+                            }
+                            requiresRecreation = true
+                        }
+                    }
+                }
+            }
         }
-        else
-        {
-            input = input.substring(0, last + 1) + after
-            cursorIndex -= priorSize-input.length
-        }
-    }
-
-    private fun lastWordIndex() : Int {
-        var before = getSubstringBeforeCursor()
-
-        var last = before.lastIndexOf(" ")
-        if (last == before.length - 1 && last > 0)
-        {
-            last = before.substring(0, last).lastIndexOf(" ")
-        }
-
-        return MathUtils.clamp(last, 0, input.length)
-    }
-
-    private fun nextWordIndex() : Int {
-        var after = getSubstringAfterCursor()
-        var first = after.indexOf(" ")
-        if (first == -1) {
-            return input.length
-        }
-
-
-        first += getSubstringBeforeCursor().length+1
-
-      /*  if (cursorIndex == first) {
-            return cursorIndex+1
-        }*/
-
-        return MathUtils.clamp(first, 0, input.length)
     }
 
     private fun isValidChar(char: Char?) : Boolean
     {
-        if (char == '\u0000')
+        if (char == null || char.isISOControl())
         {
             return false
         }
 
-        if (char != null) {
-            return fontSmall.getChar(char) != fontSmall.fallbackChar
-        }
-
-        return true
+        return char == '?' || fontSmall.getChar(char) != fontSmall.fallbackChar
     }
 
     override fun render(alphaMult: Float) {
@@ -1443,7 +1389,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
     }
 
     public fun close() {
-
+        saveDraft()
         compileScope.cancel()
 
        /* placeHolderDialog?.dismiss()

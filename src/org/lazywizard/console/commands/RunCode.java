@@ -18,6 +18,7 @@ import org.lazywizard.console.BaseCommand.CommandContext;
 import org.lazywizard.console.BaseCommand.CommandResult;
 import org.lazywizard.console.CommonStrings;
 import org.lazywizard.console.Console;
+import org.lazywizard.console.compat.ClipboardRunCodeFix;
 
 public class RunCode implements BaseCommand
 {
@@ -33,7 +34,7 @@ public class RunCode implements BaseCommand
     {
         eval = new ScriptEvaluator();
         eval.setReturnType(void.class);
-        eval.setParentClassLoader(Global.getSettings().getScriptClassLoader());
+        ClipboardRunCodeFix.setParent(eval, Global.getSettings().getScriptClassLoader());
         eval.setThrownExceptions(new Class[]
         {
             Exception.class
@@ -56,7 +57,7 @@ public class RunCode implements BaseCommand
             return;
         }
 
-        eval.setDefaultImports(imports.toArray(new String[imports.size()]));
+        ClipboardRunCodeFix.setImports(eval, imports.toArray(new String[imports.size()]));
     }
 
     public static void reloadMacros()
@@ -131,8 +132,9 @@ public class RunCode implements BaseCommand
         //System.out.println(args);
         try
         {
-            eval.cook(args);
-            eval.evaluate(null);
+            ScriptEvaluator script = ClipboardRunCodeFix.freshEvaluator();
+            script.cook(args);
+            script.evaluate(null);
         }
         catch (CompileException ex)
         {

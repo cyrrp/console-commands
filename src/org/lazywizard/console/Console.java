@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.lazywizard.console.BaseCommand.CommandContext;
+import org.lazywizard.console.compat.ClipboardRunCodeFix;
 import org.lazywizard.console.BaseCommand.CommandResult;
 import org.lazywizard.console.CommandStore.StoredCommand;
 import org.lazywizard.console.overlay.legacy.LegacyConsoleOverlay;
@@ -358,6 +359,7 @@ public class Console
 
     public static void parseInput(String rawInput, CommandContext context)
     {
+        rawInput = ClipboardRunCodeFix.normalizeCommand(rawInput);
         if (rawInput == null)
         {
             return;

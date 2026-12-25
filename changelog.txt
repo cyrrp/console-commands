@@ -1,3 +1,13 @@
+Version 4.1.0 (Editor Fork)
+
+- Added caret navigation, selection, word deletion, undo and redo to the modern console.
+- Added incremental history search, fuzzy matches and local predictions based on successful commands.
+- Added an entity ID picker and campaign and combat target inspector.
+- Added RunCode IntelliSense with API signatures, member chains, macros and simple local variables.
+- Added automatic or manual draft recovery and ten configurable editor shortcuts in LunaLib.
+- Normalized multiline pastes and separated RunCode preview compilation from execution.
+
+
 Version 4.0.9
 
 - Fixed an issue with a dialog value being set as a float instead of an int.

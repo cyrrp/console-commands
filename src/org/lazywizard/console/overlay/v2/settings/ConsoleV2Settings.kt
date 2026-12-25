@@ -5,6 +5,7 @@ import org.lazywizard.console.ConsoleSettings
 import org.lazywizard.console.ConsoleSettings.Keystroke
 import org.lazywizard.console.ConsoleSettings.KeystrokePref
 import org.lwjgl.input.Keyboard
+import org.lazywizard.console.overlay.v2.panels.EditorKey
 import java.awt.Color
 
 object ConsoleV2Settings {
@@ -26,6 +27,10 @@ object ConsoleV2Settings {
     var matchColor = Color(170,222,255)
 
     var enableAutocomplete = true
+    var intelliSense = true
+    var draftRecovery = "Automatic"
+    var learnCommands = true
+    var fuzzyMatches = true
     var useContextSensitiveSuggestions = false
     var enableTabCycling = false
     var maxAutocompletionsCount = 20
@@ -59,6 +64,15 @@ object ConsoleV2Settings {
         matchColor = LunaSettings.getColor(MOD_ID, "console_matchColor")!!
 
         enableAutocomplete = LunaSettings.getBoolean(MOD_ID, "console_enableAutocomplete")!!
+        intelliSense = LunaSettings.getBoolean(MOD_ID, "console_intelliSense") ?: true
+        draftRecovery = LunaSettings.getString(MOD_ID, "console_draftRecovery") ?: "Automatic"
+        for (binding in EditorKey.values()) {
+            val prefix = "console_editor" + binding.setting
+            binding.key = LunaSettings.getInt(MOD_ID, prefix + "Key") ?: binding.defaultKey
+            binding.modifier = LunaSettings.getString(MOD_ID, prefix + "Modifier") ?: binding.defaultModifier
+        }
+        learnCommands = LunaSettings.getBoolean(MOD_ID, "console_learnCommands") ?: true
+        fuzzyMatches = LunaSettings.getBoolean(MOD_ID, "console_fuzzyMatches") ?: true
         useContextSensitiveSuggestions = LunaSettings.getBoolean(MOD_ID, "console_contextSensitiveSuggestions")!!
         enableTabCycling = LunaSettings.getBoolean(MOD_ID, "console_enableTabCycling")!!
         maxAutocompletionsCount = LunaSettings.getInt(MOD_ID, "console_autocompletionsCount")!!

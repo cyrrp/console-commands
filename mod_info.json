@@ -1,11 +1,11 @@
 {
     "id": "lw_console",
-    "name": "Console Commands",
-    "author": "LazyWizard, Lukas04",
+    "name": "Console Commands (Editor Fork)",
+    "author": "LazyWizard, Lukas04, cyrrp",
     "utility": "true",
-    "version": "4.0.9",
-    "description": "An in-game developer's console, by default summoned with control+backspace.\n\nFor a complete list of commands enter 'help'. For more information on a specific command enter 'help <command>'. Enter 'settings' to customize the console's appearance and behavior, including the key used to summon it.\n\nThis should be compatible with all mods and doesn't require a new game.",
-    "gameVersion": "0.98a-RC5",
+    "version": "4.1.0",
+    "description": "Press Ctrl+Backspace to open the console. While editing, Ctrl+Backspace deletes one word. Use Ctrl+P to find IDs, Ctrl+I to inspect targets and Ctrl+R to search history. Ctrl+Space shows suggestions, including Starsector API signatures in RunCode. Tab inserts a suggestion. Right accepts a learned prediction.\n\nType help to list commands. LunaLib settings let you rebind shortcuts and configure learning and draft recovery. See EDITOR.md for details.",
+    "gameVersion": "0.98.5a-RC10",
     "jars": [
         "jars/lw_Console.jar"
     ],
@@ -13,7 +13,7 @@
         {
             "id": "lw_lazylib",
             "name": "LazyLib"
-        },
+        }
     ],
     "modPlugin": "org.lazywizard.console.ConsoleModPlugin"
 }
