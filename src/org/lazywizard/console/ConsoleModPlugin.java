@@ -101,6 +101,10 @@ public class ConsoleModPlugin extends BaseModPlugin
     @Override
     public void onGameLoad(boolean newGame)
     {
+        // LunaLib defers change notifications in the new-game settings dialog.
+        if (newGame && Global.getSettings().getModManager().isModEnabled("lunalib")) {
+            ConsoleV2Settings.update();
+        }
         Global.getSector().getListenerManager().addListener(new ConsoleCampaignListener(), true);
     }
 }

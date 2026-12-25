@@ -28,7 +28,7 @@ Suggestions use the bundled imports, recognized macros, simple local declaration
 
 **Automatic** saves unfinished text and the caret when you close the console and restores both the next time it opens. **Manual** starts with a blank editor. Press **Ctrl+Shift+D** to recover the saved draft and **Ctrl+Z** to undo that replacement. Submitting clears the saved draft when recovery is enabled. Closing with empty input clears it in Automatic mode. This is a close-time save, so a crash can lose your latest edits.
 
-Campaign, combat and menu contexts each have one slot shared across saves. **Off** stops saving and restoring. To remove existing drafts, close Starsector and delete `saves/common/config/lw_console_drafts.json.data`.
+Campaign, combat and menu contexts each have one slot shared across saves. **Off** stops saving and restoring. Use the Storage tab to remove existing drafts.
 
 ## Picker and inspector
 
@@ -63,9 +63,31 @@ After you successfully run `addship paragon 5`, typing `adds` in the same contex
 
 ### Local data and settings
 
-Learning starts with new successful submissions. Existing history has no result or context information. Campaign, combat and main menu have separate lists, shared across saves on this installation. Each retains up to 128 distinct successful entries of at most 4,096 characters, with use counts and recency order. The learner skips history lookups, multi-command chains and submissions without a matching success notification. Commands and RunCode text are stored locally in plain text. No external service is involved.
+Learning starts with new successful submissions. Existing history has no result or context information. Campaign, combat and main menu have separate lists, shared across saves on this installation. Each remembers successful commands with use counts and recency order. The learner skips history lookups, multi-command chains and submissions without a matching success notification. Commands and RunCode text are stored locally in plain text. No external service is involved.
 
-Under Console Commands in LunaLib, **Learn successful commands** toggles learning, learned ranking and inline previews. **Fuzzy matching** toggles subsequence matching. Both default to on. Disabling **Enable autocomplete & suggestions** also disables learning. The normal history still works. To reset learning, close Starsector and move `saves/common/config/lw_console_predictions.json.data` outside the config folder. This leaves ordinary history intact.
+Under Console Commands in LunaLib, **Learn successful commands** toggles learning, learned ranking and inline previews. **Fuzzy matching** toggles subsequence matching. Both default to on. Disabling **Enable autocomplete & suggestions** also disables learning. The normal history still works. To reset learning separately, use **Clear learned predictions** on the Storage tab.
+
+## Storage and private mode
+
+Open **LunaLib → Console Commands (Editor Fork) → Storage** to see sizes and adjust limits. Type `history storage` in the console for the same usage information, even without LunaLib.
+
+| Limit | Default | Maximum |
+| --- | ---: | ---: |
+| Shared command history | 300 entries | 1,500 entries |
+| Learned commands per context | 384 entries | 1,500 entries |
+| Saved command | 48 KiB | 192 KiB |
+| Saved draft per context | 384 KiB | 1,536 KiB |
+| History and predictions combined | 6 MiB | 24 MiB |
+
+Campaign, combat and menu each have one draft and one learned list. The three draft slots add up to 1.125 MiB by default or 4.5 MiB at maximum, plus a small amount of JSON metadata. These limits apply across all saves on the installation. The bundled IntelliSense index, aliases, settings and game logs are separate.
+
+Sizes count UTF-8 bytes including JSON escaping. Commands that exceed the saved command limit still run in full. The console skips storing them and displays a notice. Closing with an oversized draft preserves the previous saved draft. Lowering limits can remove existing oversized entries and drafts. When the shared budget fills, the console drops the oldest entry from the largest list until the data fits. It never saves partial code.
+
+**Private mode** hides history, disables learned suggestions and draft recovery, and stops new entries from being saved. It suppresses the console's normal command echo. Previously saved data becomes available again when you turn private mode off. The game, command output, errors and other mods can still log information.
+
+**Cleanup** affects all saves. Select any combination of **Clear command history**, **Clear learned predictions** and **Clear saved drafts**, then save settings. The checkboxes reset after use. Clear both history and predictions to remove commands from both sources of Ctrl+R results. Cleanup works even in private mode.
+
+The editor reads version 4.1.0 data automatically and applies the current limits. Files live under `saves/common/config/` with the prefixes `lw_console_command_history`, `lw_console_predictions` and `lw_console_drafts`. Large files use numbered parts because Starsector limits individual writes. If you back up or remove data manually, close the game and include every file with the corresponding prefix. A write can briefly use extra space while the previous parts are retained for recovery.
 
 ## Keys
 

@@ -1,11 +1,9 @@
 package org.lazywizard.console.commands;
 
 import org.lazywizard.console.BaseCommandWithSuggestion;
-import org.lazywizard.console.CommandStore;
-import org.lazywizard.console.CommandStore.StoredCommand;
 import org.lazywizard.console.Console;
 import org.lazywizard.console.overlay.v2.panels.ConsoleOverlayPanel;
-import org.lazywizard.lazylib.CollectionUtils;
+import org.lazywizard.console.overlay.v2.settings.ConsoleV2Settings;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,6 +14,14 @@ public class History implements BaseCommandWithSuggestion
     @Override
     public CommandResult runCommand(String args, CommandContext context)
     {
+        if (args.trim().equalsIgnoreCase("storage")) {
+            Console.showMessage(ConsoleV2Settings.storageUsage());
+            return CommandResult.SUCCESS;
+        }
+        if (ConsoleV2Settings.isPrivateMode()) {
+            Console.showMessage("History is hidden in private mode.");
+            return CommandResult.SUCCESS;
+        }
         if (ConsoleOverlayPanel.getInstance() == null) {
             Console.showMessage("Error: The history command does not work within the legacy console. ");
             return CommandResult.ERROR;
@@ -58,7 +64,6 @@ public class History implements BaseCommandWithSuggestion
 
                 return CommandResult.SUCCESS;
             } catch (Exception e) {
-                int index = Integer.parseInt(args);
                 Console.showMessage("Error: Index must be a whole number!");
                 return CommandResult.ERROR;
             }
@@ -69,6 +74,6 @@ public class History implements BaseCommandWithSuggestion
     @Override
     public List<String> getSuggestions(int parameter, List<String> previous, CommandContext context) {
         if (parameter != 0) return new ArrayList<>();
-        return CommandStore.getLoadedCommands();
+        return Collections.singletonList("storage");
     }
 }

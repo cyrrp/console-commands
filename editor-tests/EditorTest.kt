@@ -5,6 +5,7 @@ import org.lwjgl.input.Keyboard.*
 
 fun main() {
     checkCompletion()
+    checkStorage()
     checkIntelliSense()
     checkBrowser()
     val e = CommandEditor()

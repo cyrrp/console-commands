@@ -53,8 +53,9 @@ fun checkCompletion() {
     reloaded.load(JSONArray(memory.save().toString()))
     check(reloaded.history == memory.history)
     check(reloaded.prediction("adds") == "hip paragon 5")
-    check(CompletionStore.forContext(context) === CompletionStore.forContext(CommandContext.CAMPAIGN_MARKET))
-    check(CompletionStore.forContext(context) !== CompletionStore.forContext(CommandContext.COMBAT_CAMPAIGN))
+    val store = EditorStorage.shared
+    check(store.memory(context) === store.memory(CommandContext.CAMPAIGN_MARKET))
+    check(store.memory(context) !== store.memory(CommandContext.COMBAT_CAMPAIGN))
     val original = CommandEditor().apply { load("draft", 2) }
     val search = CompletionSearch(original, reloaded.history)
     search.filter("SHIP")
@@ -66,7 +67,7 @@ fun checkCompletion() {
     search.filter("nothing")
     search.cycle(1)
     check(search.current == null && search.original.cursor == 2)
-    repeat(150) { memory.remember("command $it") }
-    check(memory.history.size == 128 && memory.history.last() == "command 22")
+    repeat(406) { memory.remember("command $it") }
+    check(memory.history.size == 384 && memory.history.last() == "command 22")
     println("Learning, persistence, search and completion tests passed")
 }

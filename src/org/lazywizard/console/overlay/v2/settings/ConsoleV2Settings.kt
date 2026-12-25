@@ -1,6 +1,10 @@
 package org.lazywizard.console.overlay.v2.settings
 
 import lunalib.lunaSettings.LunaSettings
+import lunalib.backend.ui.settings.LunaSettingsLoader
+import org.lazywizard.console.overlay.v2.panels.EditorStorage
+import org.lazywizard.console.overlay.v2.panels.StorageLimits
+import org.lazywizard.console.Console
 import org.lazywizard.console.ConsoleSettings
 import org.lazywizard.console.ConsoleSettings.Keystroke
 import org.lazywizard.console.ConsoleSettings.KeystrokePref
@@ -42,7 +46,52 @@ object ConsoleV2Settings {
 
     var showRAMandVRAMusage = true
 
-    //Only called from the ConsoleLunaSettingsListener class
+    @JvmStatic
+    fun isPrivateMode() = EditorStorage.shared.privateMode
+
+    @JvmStatic
+    fun storageUsage() = EditorStorage.shared.usage()
+
+    // LunaLib has no public setters for live text or one-shot actions. Keep
+    // these two adapters isolated so older versions still load the limits.
+    private fun showUsage(text: String) {
+        try {
+            val rows = LunaSettingsLoader.SettingsData
+            val i = rows.indexOfFirst { it.modID == MOD_ID && it.fieldID == "console_storageUsage" }
+            if (i >= 0) rows[i] = rows[i].copy(defaultValue = text)
+        } catch (_: LinkageError) {
+            // The CSV fallback points to the history storage command.
+        }
+    }
+
+    private fun consumeCleanup(): Set<String> {
+        val actions = mapOf("console_clearHistory" to EditorStorage.HISTORY,
+            "console_clearPredictions" to EditorStorage.PREDICTIONS, "console_clearDrafts" to EditorStorage.DRAFTS)
+        val requested = actions.filterKeys { LunaSettings.getBoolean(MOD_ID, it) == true }
+        if (requested.isEmpty()) return emptySet()
+        try {
+            val config = checkNotNull(LunaSettingsLoader.Settings[MOD_ID])
+            for (id in requested.keys) config.put(id, false)
+            // Disarm before clearing so a failed settings write cannot repeat deletion.
+            config.save()
+            return requested.values.toSet()
+        } catch (_: Exception) {
+            Console.showMessage("Could not reset cleanup options. No cleanup was performed.")
+        } catch (_: LinkageError) {
+            Console.showMessage("This LunaLib version does not support one-time cleanup.")
+        }
+        return emptySet()
+    }
+
+    private fun updateStorage() {
+        fun number(key: String, fallback: Int) = LunaSettings.getInt(MOD_ID, "console_$key") ?: fallback
+        val limits = StorageLimits(number("historyLimit", 300), number("learnedLimit", 384),
+            number("commandKiB", 48), number("draftKiB", 384), number("totalMiB", 6))
+        val storage = EditorStorage.shared
+        storage.updateUsage = ::showUsage
+        storage.configure(limits, LunaSettings.getBoolean(MOD_ID, "console_privateMode") ?: false, consumeCleanup())
+    }
+
     @JvmStatic
     fun update() {
 
@@ -83,6 +132,7 @@ object ConsoleV2Settings {
         useRuncodeHighlighting = LunaSettings.getBoolean(MOD_ID, "console_syntaxHighlightRuncode")!!
 
         showRAMandVRAMusage = LunaSettings.getBoolean(MOD_ID, "console_showRAMAndVram")!!
+        updateStorage()
     }
 
 }

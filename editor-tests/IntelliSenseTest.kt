@@ -51,12 +51,13 @@ fun checkIntelliSense() {
     check(e.text == "runcode Global.getSector();")
     val campaign = CommandContext.CAMPAIGN_MAP
     val combat = CommandContext.COMBAT_SIMULATION
-    EditorDrafts.save(campaign, e)
+    val storage = EditorStorage(EditorFiles({null}, { _, _ -> }, {})) {error(it)}
+    storage.saveDraft(campaign, e)
     val other = CommandEditor()
-    check(!EditorDrafts.recover(combat, other, false))
-    check(EditorDrafts.recover(campaign, other, false))
+    check(!storage.recover(combat, other, false))
+    check(storage.recover(campaign, other, false))
     check(other.text == e.text && other.cursor == e.cursor)
-    EditorDrafts.save(campaign, null)
-    check(!EditorDrafts.recover(campaign, other, true))
+    storage.saveDraft(campaign, null)
+    check(!storage.recover(campaign, other, true))
     println("RunCode completion, selection, insertion and draft tests passed")
 }

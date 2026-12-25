@@ -13,7 +13,6 @@ import com.fs.state.AppDriver
 import kotlinx.coroutines.*
 import org.codehaus.commons.compiler.CompileException
 import org.dark.shaders.util.ShaderLib
-import org.json.JSONArray
 import org.lazywizard.console.*
 import org.lazywizard.console.BaseCommand.CommandContext
 import org.lazywizard.console.CommandStore.StoredCommand
@@ -29,8 +28,6 @@ import org.lazywizard.console.overlay.v2.misc.clearChildren
 import org.lazywizard.console.overlay.v2.misc.getChildrenCopy
 import org.lazywizard.console.overlay.v2.misc.getParent
 import org.lazywizard.console.overlay.v2.settings.ConsoleV2Settings
-import org.lazywizard.lazylib.JSONUtils
-import org.lazywizard.lazylib.JSONUtils.CommonDataJSONObject
 import org.lazywizard.lazylib.MathUtils
 import org.lazywizard.console.compat.ClipboardRunCodeFix
 import org.lwjgl.input.Keyboard
@@ -60,30 +57,24 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         @JvmStatic
         var output = ""
 
-        var COMMAND_HISTORY_PATH = "config/lw_console_command_history.json"
-        var COMMAND_HISTORY_KEY = "commandHistory"
+        private val storage = EditorStorage.shared
+        var COMMAND_HISTORY_PATH = EditorStorage.HISTORY
+        var COMMAND_HISTORY_KEY = EditorStorage.KEY
         private var runCodeIndex: RunCodeIndex? = null
-        private lateinit var lastCommandsJson: CommonDataJSONObject
 
         @JvmStatic
-        var lastCommands = ArrayList<String>()
+        var lastCommands: ArrayList<String>
+            get() = storage.history
+            set(value) { storage.history = value }
 
         @JvmStatic
         fun loadStaticVariables() {
-            CompletionStore.load()
-            EditorDrafts.load()
+            if (!storage.initialized) storage.configure(StorageLimits(), false)
             try {
                 runCodeIndex = RunCodeIndex(Global.getSettings().loadText("data/console/editor_api.tsv"))
             } catch (e: Exception) {
                 Global.getLogger(ConsoleOverlayPanel::class.java).warn("RunCode suggestions unavailable", e)
             }
-            lastCommandsJson = JSONUtils.loadCommonJSON(COMMAND_HISTORY_PATH)
-            var lastCommandsArray = lastCommandsJson.optJSONArray(COMMAND_HISTORY_KEY) ?: JSONArray()
-
-            for (i in 0 until lastCommandsArray.length()) {
-                lastCommands.add(lastCommandsArray.getString(i))
-            }
-
             fontSmall = ConsoleFont.loadFont("graphics/fonts/jetbrains_mono_16.fnt")
             fontLarge = ConsoleFont.loadFont("graphics/fonts/jetbrains_mono_32.fnt")
 
@@ -155,7 +146,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
     private fun recoverDraft(manual: Boolean): Boolean {
         if (ConsoleV2Settings.draftRecovery == "Off" ||
             (!manual && ConsoleV2Settings.draftRecovery != "Automatic")) return false
-        if (!EditorDrafts.recover(context, editor, manual)) return false
+        if (!storage.recover(context, editor, manual)) return false
         resetCompletion()
         lastCommandIndex = 0
         draft = null
@@ -166,11 +157,11 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         if (ConsoleV2Settings.draftRecovery == "Off") return
         val pending = draft ?: browser?.original ?: search?.original ?: editor
         if (pending.text.isNotEmpty() || ConsoleV2Settings.draftRecovery == "Automatic")
-            EditorDrafts.save(context, pending)
+            storage.saveDraft(context, pending)
     }
 
-    private val learning get() = ConsoleV2Settings.learnCommands && ConsoleV2Settings.enableAutocomplete
-    private val learned get() = CompletionStore.forContext(context)
+    private val learning get() = !storage.privateMode && ConsoleV2Settings.learnCommands && ConsoleV2Settings.enableAutocomplete
+    private val learned get() = storage.memory(context)
     private fun prediction(): String {
         if (!learning || browsing || lastCommandIndex != 0 || editor.selected ||
             cursorIndex != input.length || input.isBlank()) return ""
@@ -208,7 +199,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     var logElement: TooltipMakerAPI? = null
 
-    var maxSavedCommands = 30
+    var maxSavedCommands = storage.limits.history
     var lastCommand = "" //Remember current command and always display when going back to index 0
     var lastCommandIndex = 0
 
@@ -984,7 +975,7 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
 
     private fun submit() {
         val command = ClipboardRunCodeFix.normalizeCommand(input)
-        if (ConsoleV2Settings.draftRecovery != "Off") EditorDrafts.save(context, null)
+        if (ConsoleV2Settings.draftRecovery != "Off") storage.saveDraft(context, null)
         // The history command may set input and cursorIndex during parseInput.
         editor.load("")
         resetCompletion()
@@ -994,21 +985,12 @@ class ConsoleOverlayPanel(private val context: CommandContext) : BaseCustomUIPan
         val line = if (command.startsWith("runcode ", true)) command else command.replace('\n', ' ')
         val observer = if (learning) listeners.filterIsInstance<CompletionListener>().firstOrNull() else null
         fun execute() = Console.parseInput(line, context)
-        if (observer == null) {
+        val submitted = line.trim()
+        val success = if (observer == null) {
             execute()
-        } else {
-            val submitted = line.trim()
-            if (observer.observe(submitted, Console.getSettings().commandSeparator, ::execute)) {
-                CompletionStore.remember(context, submitted)
-            }
-        }
-        if (command.isNotBlank() && !command.startsWith("history", true) &&
-            lastCommands.firstOrNull()?.trim() != command.trim()) {
-            lastCommands.add(0, command)
-            if (lastCommands.size > maxSavedCommands) lastCommands.removeLast()
-            lastCommandsJson.put(COMMAND_HISTORY_KEY, lastCommands)
-            lastCommandsJson.save()
-        }
+            false
+        } else observer.observe(submitted, Console.getSettings().commandSeparator, ::execute)
+        storage.record(context, command, if (success) submitted else null, maxSavedCommands)
     }
 
     private fun edit(event: InputEventAPI): Boolean {

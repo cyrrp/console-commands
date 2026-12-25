@@ -26,7 +26,9 @@ Press **Ctrl+Backspace** to open the console. Once inside, the same shortcut del
 
 Use **LunaLib → Console Commands (Editor Fork) → Hotkeys** to rebind ten editor shortcuts. The main settings include the console opening key, draft recovery, learning and RunCode IntelliSense. Editor features require the modern overlay.
 
-Drafts and successful commands are stored locally in plain text and shared between saves on the same installation. See the [editor guide](EDITOR.md) for storage paths, controls and limits. Review code before submitting it. RunCode executes Java on your computer.
+Use **LunaLib → Console Commands (Editor Fork) → Storage** to adjust limits, clear saved data or enable private mode. Type `history storage` to see current usage. History and predictions share 6 MiB by default, plus up to 384 KiB per draft in three contexts.
+
+Drafts and submitted commands are stored locally in plain text and shared between saves on the same installation. See the [editor guide](EDITOR.md) for storage paths, controls and limits. Review code before submitting it. RunCode executes Java on your computer.
 
 ## Build and test
 

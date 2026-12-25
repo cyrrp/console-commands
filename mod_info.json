@@ -3,8 +3,8 @@
     "name": "Console Commands (Editor Fork)",
     "author": "LazyWizard, Lukas04, cyrrp",
     "utility": "true",
-    "version": "4.1.0",
-    "description": "Press Ctrl+Backspace to open the console. While editing, Ctrl+Backspace deletes one word. Use Ctrl+P to find IDs, Ctrl+I to inspect targets and Ctrl+R to search history. Ctrl+Space shows suggestions, including Starsector API signatures in RunCode. Tab inserts a suggestion. Right accepts a learned prediction.\n\nType help to list commands. LunaLib settings let you rebind shortcuts and configure learning and draft recovery. See EDITOR.md for details.",
+    "version": "4.2.0",
+    "description": "Press Ctrl+Backspace to open the console. While editing, Ctrl+Backspace deletes one word. Use Ctrl+P to find IDs, Ctrl+I to inspect targets and Ctrl+R to search history. Ctrl+Space shows suggestions, including Starsector API signatures in RunCode. Tab inserts a suggestion. Right accepts a learned prediction.\n\nType help to list commands. LunaLib settings let you rebind shortcuts and configure learning, draft recovery, storage limits and private mode. Type history storage to check disk usage. See EDITOR.md for details.",
     "gameVersion": "0.98.5a-RC10",
     "jars": [
         "jars/lw_Console.jar"

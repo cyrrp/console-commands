@@ -14,7 +14,7 @@ cp_libs=$(IFS=:; echo "${libs[*]}")
 javac --release 17 -proc:none -d "$work" build-tools/ApiIndex.java
 java -cp "$work:$base:$cp_libs" ApiIndex "$core/starfarer.api.jar" "$work/editor_api.tsv"
 javac --release 17 -proc:none -cp "$base:$cp_libs" -d "$work/classes" \
-    src/"$pkg"/{compat/ClipboardRunCodeFix,Console,commands/RunCode}.java
+    src/"$pkg"/{compat/ClipboardRunCodeFix,commands/RunCode}.java
 compiler=(kotlinc)
 if [[ -n ${KOTLIN_COMPILER_CP:-} ]]; then
     compiler=(java -cp "$KOTLIN_COMPILER_CP" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler)
@@ -23,13 +23,15 @@ fi
     -module-name console-commands -Xfriend-paths="$base" -cp "$work/classes:$base:$cp_libs" \
     -d "$work/classes" src/"$pkg"/overlay/v2/panels/*.kt \
     src/"$pkg"/overlay/{legacy/LegacyConsoleOverlay,v2/settings/ConsoleV2Settings}.kt editor-tests/*.kt
+javac --release 17 -proc:none -cp "$work/classes:$base:$cp_libs" -d "$work/classes" \
+    src/"$pkg"/{Console,ConsoleModPlugin,commands/History}.java
 cp "$base" "$work/editor.jar"
 zip -qd "$work/editor.jar" "$pkg/overlay/v2/panels/*.class" "$pkg/compat/ClipboardRunCodeFix*.class"
 (
     cd "$work/classes"
-    jar uf "$work/editor.jar" "$pkg"/Console*.class "$pkg"/commands/RunCode*.class "$pkg"/compat/*.class \
+    jar uf "$work/editor.jar" "$pkg"/Console*.class "$pkg"/commands/{RunCode,History}*.class "$pkg"/compat/*.class \
         "$pkg"/overlay/legacy/*.class "$pkg"/overlay/v2/settings/*.class \
-        "$pkg"/overlay/v2/panels/{ConsoleOverlayPanel,CommandEditor,CommandLayout,CompletionMemory,CompletionStore,CompletionListener,CompletionSearch,Entity,EditorKey,EditorDrafts,RunCodeIndex}*.class
+        "$pkg"/overlay/v2/panels/{ConsoleOverlayPanel,CommandEditor,CommandLayout,CompletionMemory,CompletionListener,CompletionSearch,Entity,EditorKey,EditorFiles,EditorStorage,StorageLimits,RunCodeIndex}*.class
 )
 java -Deditor.api="$work/editor_api.tsv" -Xverify:all -cp "$work/editor.jar:$work/classes:$cp_libs" \
     org.lazywizard.console.overlay.v2.panels.EditorTestKt

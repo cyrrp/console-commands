@@ -1,11 +1,9 @@
 package org.lazywizard.console.overlay.v2.panels
 
-import com.fs.starfarer.api.Global
 import org.json.JSONArray
 import org.lazywizard.console.BaseCommand.CommandContext
 import org.lazywizard.console.BaseCommand.CommandResult
 import org.lazywizard.console.CommandListener
-import org.lazywizard.lazylib.JSONUtils
 import java.util.TreeSet
 import kotlin.math.ln
 
@@ -29,8 +27,9 @@ class CompletionListener : CommandListener {
     }
 }
 
-internal class CompletionMemory {
+internal class CompletionMemory(private val limits: StorageLimits = StorageLimits()) {
     private class Entry(val line: String, val count: Int) {
+        val encoded = JSONArray().put(line).put(count).toString()
         val name = line.substringBefore(' ')
         val code = name.equals("runcode", true)
         val tokens = if (code) listOf(name) else line.split(Regex("\\s+"))
@@ -43,12 +42,18 @@ internal class CompletionMemory {
     val history get() = entries.map { it.line }
 
     fun remember(line: String) {
-        if (line.isBlank() || line.length > 4096) return
+        if (line.isBlank() || !limits.fitsCommand(line)) return
         val old = entries.find { it.line == line }
         if (old != null) entries.remove(old)
         entries.add(0, Entry(line, ((old?.count ?: 0) + 1).coerceAtMost(10000)))
-        if (entries.size > 128) entries.removeLast()
+        if (entries.size > limits.learned) entries.removeLast()
     }
+
+    fun keepNewest(count: Int) {
+        entries.subList(count, entries.size).clear()
+    }
+
+    fun encodedRows() = entries.map { it.encoded }
 
     fun save(): JSONArray = JSONArray().also { rows ->
         for (entry in entries) rows.put(JSONArray().put(entry.line).put(entry.count))
@@ -57,10 +62,11 @@ internal class CompletionMemory {
     fun load(rows: JSONArray?) {
         entries.clear()
         if (rows == null) return
-        for (i in 0 until minOf(128, rows.length())) {
+        for (i in 0 until rows.length()) {
+            if (entries.size == limits.learned) break
             val row = rows.optJSONArray(i) ?: continue
             val line = row.opt(0) as? String ?: continue
-            if (line.isNotBlank() && line.length <= 4096)
+            if (line.isNotBlank() && limits.fitsCommand(line))
                 entries.add(Entry(line, row.optInt(1, 1).coerceIn(1, 10000)))
         }
     }
@@ -69,7 +75,7 @@ internal class CompletionMemory {
     private fun weight(index: Int, entry: Entry) = ln(1.0 + entry.count) + 1.0 / (1 + index * 0.25)
 
     fun prediction(prefix: String): String {
-        if (prefix.isBlank() || prefix.length > 4096) return ""
+        if (prefix.isBlank() || prefix.length > limits.commandKiB * 1024) return ""
         val commandLength = prefix.substringBefore(' ').length
         var best = ""
         var score = 0.0
@@ -159,40 +165,6 @@ internal class CompletionMemory {
             if (first < 0) return suffix
             val space = suffix.indexOfAny(charArrayOf(' ', '\n', '\t'), first)
             return if (space < 0) suffix else suffix.substring(0, space)
-        }
-    }
-}
-
-internal object CompletionStore {
-    private const val PATH = "config/lw_console_predictions.json"
-    private val groups = listOf("campaign", "combat", "menu").associateWith { CompletionMemory() }
-    private var file: JSONUtils.CommonDataJSONObject? = null
-
-    fun forContext(context: CommandContext) = groups.getValue(when {
-        context.isInCombat -> "combat"
-        context.isInCampaign -> "campaign"
-        else -> "menu"
-    })
-
-    fun load() {
-        try {
-            val data = JSONUtils.loadCommonJSON(PATH)
-            for ((key, memory) in groups) memory.load(data.optJSONArray(key))
-            file = data
-        } catch (e: Exception) {
-            Global.getLogger(CompletionStore::class.java).warn("Console learning will be session-only", e)
-        }
-    }
-
-    fun remember(context: CommandContext, line: String) {
-        forContext(context).remember(line)
-        val data = file ?: return
-        try {
-            for ((key, memory) in groups) data.put(key, memory.save())
-            data.save()
-        } catch (e: Exception) {
-            file = null
-            Global.getLogger(CompletionStore::class.java).warn("Could not save console predictions", e)
         }
     }
 }

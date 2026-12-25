@@ -1,3 +1,13 @@
+Version 4.2.0 (Editor Fork)
+
+- Added a Storage tab in LunaLib with configurable limits and current file sizes.
+- Raised defaults to 300 history entries and 384 learned commands per context.
+- Added a shared 6 MiB budget for history and predictions, plus 384 KiB per draft.
+- Added private mode and one-time cleanup for history, predictions and drafts.
+- Added history storage to report sizes even without LunaLib.
+- Split large files to respect Starsector's per-file write limit. Existing 4.1.0 data loads automatically.
+
+
 Version 4.1.0 (Editor Fork)
 
 - Added caret navigation, selection, word deletion, undo and redo to the modern console.

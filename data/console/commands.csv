@@ -99,7 +99,7 @@ Survey,org.lazywizard.console.commands.Survey,"core,cheat,campaign",survey all|[
 ToggleAI,org.lazywizard.console.commands.ToggleAI,"core,cheat,combat",toggleai [optionalTarget] on|off,"Toggles the AI of the selected ship. If a target type argument is passed in, you need to tell it whether to turn the AI on or off for all selected ships. Valid arguments are FLEET, ENEMY, or ALL for the target, and on or off for the enabled argument."
 Traitor,org.lazywizard.console.commands.Traitor,"core,cheat,combat",traitor (no arguments),Toggles the side the selected ship will fight for.
 ,,,,
-History,org.lazywizard.console.commands.History,core,history [optionalIndexToReplaceInput],Print the command history. Type in the index of the command in the history to replace your input with it.
+History,org.lazywizard.console.commands.History,core,history [index|storage],Use history storage to show saved file sizes. Use history to print commands. Type in the index of the command in the history to replace your input with it.
 ,,,,
 ,,,,
 ,,,,

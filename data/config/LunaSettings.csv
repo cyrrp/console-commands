@@ -60,3 +60,17 @@ console_editorAcceptKey,Accept prediction,Keycode,205,,Key for accept prediction
 console_editorAcceptModifier,Accept prediction modifier,Radio,None,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
 console_editorWordKey,Accept predicted word,Keycode,205,,Key for accept predicted word.,,,Hotkeys
 console_editorWordModifier,Accept predicted word modifier,Radio,Ctrl,"None,Ctrl,Alt,Shift,Ctrl+Shift,Ctrl+Alt,Alt+Shift",Exact modifiers held with the key.,,,Hotkeys
+console_storageHeader,Storage,Header,Local console data,,,,,Storage
+console_storageUsage,Storage usage,Text,Type history storage in the console for current file sizes.,,,,,Storage
+console_privateMode,Private mode,Boolean,false,,"Hide saved history and turn off recording, predictions, draft recovery and command echo. Preserves existing data. Game output and other mods can still log information.",,,Storage
+console_historyLimit,History entries,Int,300,,Keep the newest submitted commands across saves.,1,1500,Storage
+console_learnedLimit,Learned entries per context,Int,384,,"Each of campaign, combat and menu has its own list.",1,1500,Storage
+console_commandKiB,Saved command (KiB),Int,48,,Longer commands still run but skip history and learning.,1,192,Storage
+console_draftKiB,Draft per context (KiB),Int,384,,Skip saving larger drafts and keep any previous draft.,1,1536,Storage
+console_totalMiB,History + predictions (MiB),Int,6,,Shared budget across all contexts. Evicts the oldest entry in the largest list first.,1,24,Storage
+console_storageInfo,Limit notes,Text,"Reducing limits can remove old or oversized entries when you save. Text sizes include UTF-8 and JSON escaping. Drafts have their own budget.",,,,,Storage
+console_cleanupHeader,Cleanup,Header,Clear saved data once,,,,,Storage
+console_cleanupInfo,Cleanup instructions,Text,"Check the items to erase and save settings. Each choice resets after use. This affects all saves and cannot be undone.",,,,,Storage
+console_clearHistory,Clear command history,Boolean,false,,Erase submitted commands when settings are saved.,,,Storage
+console_clearPredictions,Clear learned predictions,Boolean,false,,Erase learned commands and rankings for every context.,,,Storage
+console_clearDrafts,Clear saved drafts,Boolean,false,,Erase all saved drafts when settings are saved.,,,Storage

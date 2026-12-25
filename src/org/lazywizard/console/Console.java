@@ -15,6 +15,7 @@ import org.lazywizard.console.compat.ClipboardRunCodeFix;
 import org.lazywizard.console.BaseCommand.CommandResult;
 import org.lazywizard.console.CommandStore.StoredCommand;
 import org.lazywizard.console.overlay.legacy.LegacyConsoleOverlay;
+import org.lazywizard.console.overlay.v2.settings.ConsoleV2Settings;
 import org.lazywizard.console.overlay.legacy.ConsoleOverlayInternal;
 import org.lazywizard.console.overlay.v2.panels.ConsoleOverlayPanel;
 import org.lazywizard.lazylib.ui.FontException;
@@ -298,6 +299,10 @@ public class Console
             StoredCommand stored = CommandStore.retrieveCommand(com);
             if (stored == null)
             {
+                if (ConsoleV2Settings.isPrivateMode()) {
+                    showMessage("Unknown command. Use help to list available commands.");
+                    return CommandResult.ERROR;
+                }
                 final String bestMatch = CommandUtils.findBestStringMatch(com,
                         CommandStore.getLoadedCommands());
                 if (bestMatch != null)
@@ -311,7 +316,7 @@ public class Console
                 return CommandResult.ERROR;
             }
 
-            if (getSettings().getShowEnteredCommands())
+            if (!ConsoleV2Settings.isPrivateMode() && getSettings().getShowEnteredCommands())
             {
                 showMessage("> " + input);
             }
@@ -344,7 +349,7 @@ public class Console
         }
         catch (Exception ex)
         {
-            showException("Failed to execute command \"" + input
+            showException("Failed to execute command \"" + (ConsoleV2Settings.isPrivateMode() ? "(private)" : input)
                     + "\" in context " + context, ex);
             result = CommandResult.ERROR;
         }
@@ -417,7 +422,7 @@ public class Console
             }
         }
 
-        ConsoleOverlayInternal.setLastCommand(rawInput);
+        ConsoleOverlayInternal.setLastCommand(ConsoleV2Settings.isPrivateMode() ? null : rawInput);
     }
 
     private static void showOutput(ConsoleListener listener)
